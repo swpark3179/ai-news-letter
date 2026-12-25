@@ -57,7 +57,7 @@ interface Props {
 export default function ItemRow({ item, index, withCategory = false }: Props) {
   const def = CATEGORY_MAP[categoryOf(item)];
   const detail = routes.item(item);
-  // GitHub 행은 저장소 이름이 제목이고 AI 제목이 바로 아래 설명 줄이 된다.
+  // GitHub 행은 저장소 이름이 제목이고, AI 제목(정리 전이면 영어 설명)이 바로 아래 줄이 된다.
   const repo = item.repo;
   const head = kicker(item, withCategory);
   const heading = <span className={repo ? s.rowRepo : s.rowTitle}>{repo ?? item.title}</span>;
@@ -77,7 +77,7 @@ export default function ItemRow({ item, index, withCategory = false }: Props) {
             {heading}
           </a>
         )}
-        {repo && <div className={s.rowLede}>{item.title}</div>}
+        {repo && item.title !== repo && <div className={s.rowLede}>{item.title}</div>}
         {item.lede && <div className={s.rowDeck}>{item.lede}</div>}
         <div className={s.rowTags}>
           {/* 긱뉴스 · 쇼케이스의 지표 문구는 이미 호스트로 시작한다 */}

@@ -62,7 +62,7 @@ export function sourceStyleOf(source: TrendSource): SourceStyle {
 }
 
 // ---------------------------------------------------------------------------
-// 카테고리 — 앱의 탭 · 칩과 같은 다섯 갈래
+// 카테고리 — 앱의 탭과 같은 세 갈래 + 수집을 멈춘 둘
 // ---------------------------------------------------------------------------
 
 export interface CategoryDef {
@@ -73,6 +73,12 @@ export interface CategoryDef {
   badge: SourceStyle;
   /** 트렌드 카테고리면 trend_items.source 값, 긱뉴스 · 쇼케이스는 null */
   trendSource: TrendSource | null;
+  /**
+   * 수집을 멈춘 카테고리 (supabase 0024, app_settings.trend_sources). 메뉴 · 1면 · 검색에서는
+   * 빠지지만 목록과 옛 글 주소는 계속 열린다 — 북마크가 404 가 되지 않게.
+   * 다시 켜려면 수집 스위치를 켜고 이 표시를 지운 뒤 NAV_ITEMS 에 되돌린다.
+   */
+  retired?: true;
 }
 
 export const CATEGORIES: readonly CategoryDef[] = [
@@ -96,7 +102,7 @@ export const CATEGORIES: readonly CategoryDef[] = [
     key: "github",
     ko: "GitHub",
     en: "GitHub Trending",
-    note: "GitHub Trending 저장소를 AI 가 한국어로 요약",
+    note: "GitHub Trending 에 오른 저장소 — 처음 오른 날로 묶는다. AI 가 한국어로 정리한 것은 이 사이트에서 읽는다",
     badge: SRC.gh,
     trendSource: "github",
   },
@@ -104,19 +110,24 @@ export const CATEGORIES: readonly CategoryDef[] = [
     key: "hn",
     ko: "Hacker News",
     en: "Hacker News",
-    note: "Hacker News 상위 글을 AI 가 한국어로 요약",
+    note: "수집을 멈췄다 — 그동안 모은 글만 남아 있다",
     badge: SRC.hn,
     trendSource: "hn",
+    retired: true,
   },
   {
     key: "arxiv",
     ko: "arXiv",
     en: "arXiv",
-    note: "arXiv 새 논문을 AI 가 한국어로 요약",
+    note: "수집을 멈췄다 — 그동안 모은 글만 남아 있다",
     badge: SRC.ax,
     trendSource: "arxiv",
+    retired: true,
   },
 ] as const;
+
+/** 지금 수집하는 카테고리 — 1면 · 탭 · 검색이 쓴다 */
+export const ACTIVE_CATEGORIES: readonly CategoryDef[] = CATEGORIES.filter((c) => !c.retired);
 
 export const CATEGORY_MAP: Record<CategoryKey, CategoryDef> = Object.fromEntries(
   CATEGORIES.map((c) => [c.key, c]),
@@ -130,9 +141,6 @@ export function isCategoryKey(v: string): v is CategoryKey {
 export function categoryOfTrend(source: TrendSource): CategoryKey {
   return source === "geeknews" ? "geek" : source;
 }
-
-/** 1면 3열에 세우는 트렌드 카테고리 순서 */
-export const TREND_CATEGORIES = ["github", "hn", "arxiv"] as const satisfies readonly CategoryKey[];
 
 // ---------------------------------------------------------------------------
 // 헤더 내비게이션 (원본 1898~1905행)
@@ -150,6 +158,4 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "긱뉴스", href: "/sections/geek", match: ["/sections/geek", "/articles/geek"] },
   { label: "쇼케이스", href: "/sections/show", match: ["/sections/show", "/articles/show"] },
   { label: "GitHub", href: "/sections/github", match: ["/sections/github"] },
-  { label: "Hacker News", href: "/sections/hn", match: ["/sections/hn"] },
-  { label: "arXiv", href: "/sections/arxiv", match: ["/sections/arxiv"] },
 ] as const;

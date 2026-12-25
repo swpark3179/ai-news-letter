@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import ItemRow from "@/components/section/ItemRow";
 import SearchBox from "@/components/section/SearchBox";
 import s from "@/components/section/section.module.css";
-import { CATEGORIES } from "@/lib/domain";
+import { ACTIVE_CATEGORIES } from "@/lib/domain";
 import { routes } from "@/lib/routes";
 import { searchAll } from "@/lib/data/feed";
 
@@ -23,8 +23,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 /**
- * 다섯 카테고리를 한 번에 찾는다. 앱의 검색이 mobile_feed 만 보는 것과 달리 쇼케이스
- * (mobile_showcase)까지 본다 — 웹은 카테고리 탭이 다섯 개라 결과도 다섯 갈래로 나눈다.
+ * 수집 중인 카테고리를 한 번에 찾아 갈래별로 나눠 보여 준다. 앱의 검색은 같은 것을 한
+ * 목록(mobile_stream)으로 보여 준다.
  */
 export default async function SearchPage({ searchParams }: Props) {
   const raw = (await searchParams).q;
@@ -41,7 +41,7 @@ export default async function SearchPage({ searchParams }: Props) {
             <div className={s.headText}>
               <h1 className={s.title}>검색</h1>
               <div className={s.note}>
-                긱뉴스 · 쇼케이스 · GitHub · Hacker News · arXiv 의 제목과 요약에서 찾습니다.
+                긱뉴스 · 쇼케이스 · GitHub 의 제목과 요약에서 찾습니다.
                 낱말을 띄어 쓰면 모두 들어 있는 글만 나옵니다.
               </div>
             </div>
@@ -59,7 +59,7 @@ export default async function SearchPage({ searchParams }: Props) {
 
 async function Results({ q }: { q: string }) {
   const results = await searchAll(q, PER_CATEGORY);
-  const total = CATEGORIES.reduce((n, c) => n + results[c.key].total, 0);
+  const total = ACTIVE_CATEGORIES.reduce((n, c) => n + results[c.key].total, 0);
 
   if (total === 0) {
     return (
@@ -76,7 +76,7 @@ async function Results({ q }: { q: string }) {
         <span className={s.summaryRange}>‘{q}’</span>
         <span>모두 {total}건</span>
         <span className={s.summaryActions}>
-          {CATEGORIES.filter((c) => results[c.key].total > 0).map((c) => (
+          {ACTIVE_CATEGORIES.filter((c) => results[c.key].total > 0).map((c) => (
             <a key={c.key} href={`#${c.key}`} className={s.summaryLink}>
               {c.ko} {results[c.key].total}
             </a>
@@ -84,7 +84,7 @@ async function Results({ q }: { q: string }) {
         </span>
       </div>
 
-      {CATEGORIES.map((c) => {
+      {ACTIVE_CATEGORIES.map((c) => {
         const r = results[c.key];
         if (r.total === 0) return null;
         return (
