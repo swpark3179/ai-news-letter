@@ -2,26 +2,33 @@ name: 수집 백업 (워치독)
 
 # 정시 수집의 백업.
 #
-# 주 경로는 Supabase pg_cron 이 07:00 · 11:30 KST 회차마다 세 워크플로를
-# workflow_dispatch 로 깨우는 것이다 (supabase/migrations/0022_sync_dispatch.sql).
+# 주 경로는 Supabase pg_cron 이 07:00 · 11:30 KST 회차마다 수집 워크플로를
+# workflow_dispatch 로 깨우는 것이다 (supabase/migrations/0022 · 0024).
 # 그 호출이 끊기면 — PAT 만료, Vault 비밀값 누락, Supabase 장애 — 아무도 수집을
 # 돌리지 않는다. 이 워크플로가 그 빈자리를 늦게라도 메운다.
 #
 # 하는 일: 가장 최근 회차가 시작된 뒤로 sync_runs 에 성공 기록이 없는 수집만 깨운다.
+#   - 긱뉴스 · GitHub · 쇼케이스는 항상 기대한다. HN/arXiv(trend)는 스위치
+#     (app_settings.trend_sources)가 켜져 있을 때만 — 돈이 드는 일이라 스위치를 읽지
+#     못하면 꺼진 것으로 본다.
 #   - dry-run · preview 는 sync_runs 에 쓰지 않으므로 "돌았다" 로 잘못 세지 않는다.
-#   - 이미 저장된 URL 은 다시 저장되지 않으므로(ignoreDuplicates) 겹쳐 돌아도 무해하다.
+#   - 이미 저장된 URL 은 다시 저장되지 않고(ignoreDuplicates) GitHub 순위표는 같은 날 것을
+#     갈아 끼우므로 겹쳐 돌아도 무해하다.
 #   - sync_runs 를 읽지 못하면 전부 빠진 것으로 보고 깨운다 (fail-open).
+#   - 한글 정리(digest-github.yml)는 보지 않는다. 하루 빠져도 대기 목록에 남아 다음 날
+#     이어지고, sync_runs 에 기록하지도 않는다.
 #
 # schedule 은 이 파일에만 둔다. 공개 저장소에서 schedule 이 걸린 워크플로는 60일간
 # 커밋이 없으면 GitHub 이 꺼 버리는데, 그때 꺼지는 것이 이 백업뿐이게 하려는 것이다.
-# 수집 워크플로 셋은 dispatch 전용이라 꺼지지 않는다.
+# 수집 워크플로들은 dispatch 전용이라 꺼지지 않는다. 꺼진 뒤에는 Actions 탭에서 다시
+# 켜거나, 아래 cron 줄을 바꾼 커밋을 main 에 올리면 GitHub 이 예약을 되살린다.
 
 on:
   schedule:
-    # 회차 시작 40분 뒤로 예약한다. GitHub schedule 은 보통 2~4시간 늦게 돌지만,
-    # 제시간에 돌더라도 정시 경로(07:00~07:20 시작, 30분 안에 끝남)를 앞지르지 않게.
-    - cron: "40 22 * * *" # 아침 회차 (07:00 KST) 백업
-    - cron: "10 3 * * *" # 점심 회차 (11:30 KST) 백업
+    # 회차가 끝난 뒤로 예약한다. GitHub schedule 은 보통 2~4시간 늦게 돌지만, 제시간에
+    # 돌더라도 정시 경로(07:00~07:20 · 11:30~11:50 시작)를 앞지르지 않게.
+    - cron: "47 22 * * *" # 아침 회차 (07:00 KST) 백업
+    - cron: "17 3 * * *" # 점심 회차 (11:30 KST) 백업
   workflow_dispatch:
     inputs:
       dry_run:
@@ -52,15 +59,20 @@ jobs:
       - name: 가장 최근 회차 이후 성공한 수집 확인
         id: check
         run: |
-          # 회차 시작 시각 (UTC) — 0022 의 cron 잡과 맞춘다.
+          # 회차 시작 시각 (UTC) — 0022 · 0024 의 cron 잡과 맞춘다.
           #   아침 22:00 UTC (= 다음 날 07:00 KST) · 점심 02:30 UTC (= 11:30 KST)
+          #
+          # 점심 회차는 03:10 UTC 부터 따진다. 마지막 잡이 02:50 에 시작하기 때문이다. 아침
+          # 예약이 몇 시간 밀려 02:30~03:10 에 돌면 아직 차례가 안 온 수집을 빠진 것으로
+          # 보고 깨웠다 — 곧이어 정시 호출이 와서 같은 사이트를 1분 사이에 두 번 긁었다.
           now=$(date -u +%s)
           today=$(date -u +%Y-%m-%d)
           yesterday=$(date -u -d "$today -1 day" +%Y-%m-%d)
           morning=$(date -u -d "$today 22:00" +%s)
           lunch=$(date -u -d "$today 02:30" +%s)
-          if   [ "$now" -ge "$morning" ]; then since=$morning
-          elif [ "$now" -ge "$lunch" ];   then since=$lunch
+          lunch_due=$(date -u -d "$today 03:10" +%s)
+          if   [ "$now" -ge "$morning" ];   then since=$morning
+          elif [ "$now" -ge "$lunch_due" ]; then since=$lunch
           else since=$(date -u -d "$yesterday 22:00" +%s)
           fi
           since_iso=$(date -u -d "@$since" +%Y-%m-%dT%H:%M:%SZ)
@@ -77,8 +89,24 @@ jobs:
             echo "::warning::sync_runs 를 읽지 못했다 — 전부 빠진 것으로 보고 깨운다"
           fi
 
+          # HN/arXiv 스위치. hn · arxiv 밖의 값은 버린다 — 아래에서 워크플로 입력이 된다.
+          trend_sources=""
+          if resp=$(curl -fsS --max-time 30 \
+                "$SUPABASE_URL/rest/v1/app_settings?select=value&key=eq.trend_sources" \
+                -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+                -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"); then
+            trend_sources=$(echo "$resp" | jq -r '[.[0].value | arrays | .[] | select(. == "hn" or . == "arxiv")] | unique | join(",")') || trend_sources=""
+            echo "HN/arXiv 수집: ${trend_sources:-꺼짐}"
+          else
+            echo "::warning::trend_sources 를 읽지 못했다 — HN/arXiv 는 꺼진 것으로 본다"
+          fi
+          echo "trend_sources=$trend_sources" >> "$GITHUB_OUTPUT"
+
+          expected="geeknews github showcase"
+          if [ -n "$trend_sources" ]; then expected="$expected trend"; fi
+
           missing=""
-          for kind in geeknews trend showcase; do
+          for kind in $expected; do
             case ",$ok," in
               *",$kind,"*) ;;
               *) missing="$missing $kind" ;;
@@ -92,19 +120,22 @@ jobs:
         if: steps.check.outputs.missing != ''
         env:
           MISSING: ${{ steps.check.outputs.missing }}
+          TREND_SOURCES: ${{ steps.check.outputs.trend_sources }}
         run: |
           missing=" $MISSING "
+          # wake <워크플로> [입력…]
           wake() {
             if [ "$DRY_RUN" = "true" ]; then
-              echo "[dry-run] $1 을 깨울 차례 — 건너뜀"
+              echo "[dry-run] $* 을 깨울 차례 — 건너뜀"
             else
-              echo "→ $1"
-              gh workflow run "$1" -R "$GITHUB_REPOSITORY" --ref main
+              echo "→ $*"
+              gh workflow run "$1" -R "$GITHUB_REPOSITORY" --ref main "${@:2}"
             fi
           }
 
           if [[ "$missing" == *" geeknews "* ]]; then wake sync-geeknews.yml; fi
-          if [[ "$missing" == *" trend "* ]]; then wake sync-trend-openai.yml; fi
+          if [[ "$missing" == *" github "* ]]; then wake sync-github.yml; fi
+          if [[ "$missing" == *" trend "* ]]; then wake sync-trend-openai.yml -f "only=$TREND_SOURCES"; fi
           if [[ "$missing" == *" showcase "* ]]; then
             # 긱뉴스와 같은 사이트(news.hada.io)를 긁는다. 둘 다 깨울 때는 정시 경로처럼
             # 띄워서 403 을 피한다.

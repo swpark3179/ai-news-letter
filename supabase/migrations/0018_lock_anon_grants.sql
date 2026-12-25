@@ -94,6 +94,20 @@ grant select on public.mobile_issue        to anon;
 grant select on public.mobile_showcase     to anon;
 grant select on public.mobile_hada_content to anon;
 
+--    0023 이 만드는 뷰 셋. 새 프로젝트에서는 아직 없으므로 있을 때만 연다. 이게 없으면
+--    「권한이 샜을 때 0018 을 다시 돌린다」(VERIFY.sql ⑫)가 앱의 오늘 · GitHub · 검색을
+--    통째로 막는다.
+do $$
+declare
+  v text;
+begin
+  foreach v in array array['mobile_github_board', 'mobile_github_repo', 'mobile_stream'] loop
+    if to_regclass(format('public.%I', v)) is not null then
+      execute format('grant select on public.%I to anon', v);
+    end if;
+  end loop;
+end $$;
+
 -- 4. 기본 권한. 앞으로 postgres 가 public 에 만드는 객체는 anon · authenticated 에게
 --    아무것도 주지 않는다. 새 뷰를 앱에 열려면 그 마이그레이션에 grant select 를
 --    적는 것으로 충분하다 — 지금까지처럼.
@@ -122,7 +136,8 @@ begin
      and c.relkind in ('r', 'p', 'v', 'm', 'f')
      and has_table_privilege('anon', c.oid, p.priv)
      and not (p.priv = 'SELECT' and c.relname in (
-       'mobile_feed', 'mobile_trend_detail', 'mobile_issue', 'mobile_showcase', 'mobile_hada_content'));
+       'mobile_feed', 'mobile_trend_detail', 'mobile_issue', 'mobile_showcase', 'mobile_hada_content',
+       'mobile_github_board', 'mobile_github_repo', 'mobile_stream'));
   if leaked is not null then
     raise exception 'anon 에게 아직 열려 있는 표·뷰 권한: %', leaked;
   end if;

@@ -46,7 +46,7 @@ LLM(`fabrix` 공급자)으로 긱뉴스 · 쇼케이스 요약을 다시 쓰고 
 | `geek_news` · `showcase_items` 의 열 | `raw_summary` · `summary_status`(not null, 기본 `'legacy'`) · `llm_provider` · `llm_model` · `prompt_hash` · `summarized_at` · `summary_error` · `topic_key`(생성 열) · `normalized_external_url`(생성 열) |
 | 같은 두 표의 인덱스 · 제약 | `*_collector_topic_idx` · `*_collector_external_idx` · `*_summary_status_check` |
 | `trend_items` 의 열 | `source_context` · `prompt_hash` · `summarized_at` |
-| 넓혀진 CHECK | `trend_items_llm_provider_check` · `sync_runs_provider_check` 가 `'fabrix'` 를 허용 (저장소 정의는 `gemini` · `openai` 뿐) |
+| 넓혀진 CHECK | `trend_items_llm_provider_check` · `sync_runs_provider_check` 가 `'fabrix'` 를 허용. `trend_items` 쪽은 `0023` 이 `fabrix` 를 넣은 목록으로 다시 만들어 이제 저장소에도 있다. `sync_runs` 쪽 저장소 정의는 `gemini` · `openai` 뿐이다 |
 
 이 저장소의 수집기는 위 열을 읽지도 쓰지도 않습니다. `summary_status` 는 기본값이
 있어 적재에 지장이 없습니다.
@@ -75,5 +75,8 @@ Storage 의 `newsletter` 버킷(파일 0개)은 마이그레이션이 아니라 
 SQL 로는 지울 수 없어(`storage.protect_delete` 트리거) 대시보드에서 지웁니다.
 
 **남기는 것:** `geek_news` · `showcase_items` · `trend_items` · `hada_contents` ·
-`app_settings`(`mobile_issue` 가 `issue_no` 를 읽는다 — 나머지 키는 `0021` 이 지운다) ·
-`sync_runs`(수집 실행 기록) · `touch_updated_at()`(`app_settings` 트리거) · 모바일 뷰 5개.
+`github_repos` · `github_trending`(0023) ·
+`app_settings`(`mobile_issue` 가 `issue_no` 를, 수집 예약이 `trend_sources` 를 읽는다 —
+나머지 키는 `0021` 이 지운다) · `sync_runs`(수집 실행 기록) · `touch_updated_at()`
+(`app_settings` · `github_repos` 트리거) · 모바일 뷰 8개 · `digest_queue` ·
+`save_github_board()` · `digest_save()`(0023, service_role 전용).

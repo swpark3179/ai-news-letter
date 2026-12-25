@@ -8,10 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "sync:github": "tsx scripts/sync/github.ts",
     "sync:geeknews": "tsx scripts/sync/geeknews.ts",
     "sync:hada-content": "tsx scripts/sync/hada-content.ts",
     "sync:showcase": "tsx scripts/sync/showcase.ts",
     "sync:trend": "tsx scripts/sync/trend.ts",
+    "digest": "tsx scripts/sync/digest.ts",
     "sql:bundle": "node scripts/bundle-sql.mjs"
   },
   "dependencies": {

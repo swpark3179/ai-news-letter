@@ -8,8 +8,11 @@
 --
 -- 지금의 0008 은 issue_no 만 심으므로 새 프로젝트에서는 지울 것이 없다. 예전 0008 로
 -- 만든 DB(운영 포함)에서만 실제로 행이 지워진다.
+--
+-- trend_sources 는 0024 가 심는 HN/arXiv 수집 스위치다. 이 파일을 다시 돌려도 켜 둔 값이
+-- 지워지지 않게 함께 남긴다.
 
-delete from public.app_settings where key <> 'issue_no';
+delete from public.app_settings where key not in ('issue_no', 'trend_sources');
 
 do $$
 begin

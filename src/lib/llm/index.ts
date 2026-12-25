@@ -9,8 +9,8 @@ export * from "./prompts";
 /**
  * LLM_PROVIDER 환경변수로 제공자를 고른다.
  *
- *   LLM_PROVIDER=openai  → OpenAI (OPENAI_API_KEY)             — 정기 실행 기본
- *   LLM_PROVIDER=gemini  → Google AI Studio (GEMINI_API_KEY)
+ *   LLM_PROVIDER=gemini  → Google AI Studio (GEMINI_API_KEY)   — GitHub 한글 정리 (digest)
+ *   LLM_PROVIDER=openai  → OpenAI (OPENAI_API_KEY)             — 정리의 수동 예비, sync:trend
  *
  * 워크플로 파일이 이 값만 바꿔서 같은 스크립트를 재사용한다. 값이 비어 있으면
  * 키가 등록된 쪽을 쓴다 (resolveLlmProvider).

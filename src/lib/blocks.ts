@@ -7,8 +7,7 @@ import type { Block, BlockColor, BlockSize } from "@/types/db";
  * 셋 다 `b.t.trim()` 만 봤다. 표 블록은 캡션(t)이 비어도 셀에 내용이 있을 수
  * 있어서 그 판정으로는 저장 직전에 조용히 사라진다. 그래서 한곳에 모았다.
  *
- * 방어적으로 쓴다: LLM 응답은 required 를 어기고 t 를 빼먹을 수 있어서
- * (sync/trend.ts 가 `b.t?.trim()` 을 쓰고 있던 이유) 여기서 t 를 옵셔널로 다룬다.
+ * 방어적으로 쓴다: body 는 jsonb 라 무엇이든 들어 있을 수 있어서 t 를 옵셔널로 다룬다.
  */
 
 /** 표 크기 상한. 넘치는 행·열·글자는 normalizeBlock 이 잘라 낸다. */
@@ -29,7 +28,7 @@ const LIST_MARKER = /^(?:[•·]\s*|[-*](?:\s+|$)|\d{1,2}[.)](?:\s+|$))/;
 /**
  * list 블록의 t 를 항목 배열로 편다.
  * 줄 단위로 나누고, 글머리 기호와 빈 줄을 걷어 내고, 상한에서 자른다.
- * 저장 직전(sync/trend.ts)과 렌더(ArticleBody)가 같은 규칙을 쓴다.
+ * 저장 직전(normalizeDraftBody)과 렌더(ArticleBody)가 같은 규칙을 쓴다.
  */
 export function listItems(b: Block): string[] {
   return (b.t ?? "")
@@ -69,6 +68,44 @@ export function blockHasContent(b: Block): boolean {
     return listItems(b).length > 0;
   }
   return (b.t ?? "").trim().length > 0;
+}
+
+/** 소제목으로 볼 길이의 상한. 넘으면 문장을 통째로 굵게 쓴 것이다. */
+const HEAD_MAX_CHARS = 40;
+
+/**
+ * LLM 이 낸 본문 블록을 저장할 모양으로 다듬는다.
+ *
+ * 스키마로 모양을 요구하지만 Gemini 는 어길 때가 있다 — t 를 빼먹거나, 없는 타입
+ * ("bullets" 따위)을 만들거나, list 항목에 글머리 기호를 붙인다. LLM 의 글은 모두 이
+ * 함수를 지나 저장되고 웹 · 앱은 body 를 그대로 읽으므로 여기서 거른다.
+ *   - t 가 문자열이 아니면 버린다.
+ *   - NUL 문자를 지운다. Postgres 가 받지 않아서 한 글자 때문에 함께 저장하던 글이 모두
+ *     버려진 적이 있다.
+ *   - 모르는 타입은 text 로 바꾼다 (내용은 살린다). 40자가 넘는 head 도 text 로 바꾼다.
+ *   - type · t 말고 다른 속성은 떼어 낸다.
+ *   - list 는 listItems 로 정리한 항목을 줄바꿈으로 다시 잇는다. 이 타입을 모르는 예전
+ *     앱은 줄바꿈 문단으로 보여 주므로 저장값이 깨끗해야 한다.
+ *   - 빈 블록은 필터와 같은 기준(blockHasContent)으로 버린다. 예전에는 length 만
+ *     봐서, 공백만 든 블록으로 채워진 draft 가 통과해 body: [] 로 발행됐다.
+ */
+export function normalizeDraftBody(raw: unknown): Block[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Block[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const { type, t } = item as { type?: unknown; t?: unknown };
+    if (typeof t !== "string") continue;
+
+    const block: Block = {
+      type: type === "head" || type === "quote" || type === "list" ? type : "text",
+      t: t.replaceAll("\0", "").trim(),
+    };
+    if (block.type === "head" && block.t.length > HEAD_MAX_CHARS) block.type = "text";
+    if (block.type === "list") block.t = listItems(block).join("\n");
+    if (blockHasContent(block)) out.push(block);
+  }
+  return out;
 }
 
 /**

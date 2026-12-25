@@ -59,11 +59,11 @@ export const supabaseEnv = {
 // --- LLM (수집 스크립트 전용) ---------------------------------------------
 
 /**
- * 어느 LLM 으로 트렌드 브리핑을 쓸지 정한다.
+ * 어느 LLM 으로 글을 쓸지 정한다.
  *
  * LLM_PROVIDER 를 지정하면 그 값을 따르고, 비어 있으면 키가 등록된 쪽을 쓴다.
- * (정기 실행은 워크플로가 LLM_PROVIDER=openai 를 명시한다. 손으로 돌릴 때처럼
- *  값이 없는 경로에서 키 없는 제공자를 골라 실패하는 것을 막는다.)
+ * (워크플로는 LLM_PROVIDER 를 명시한다. 손으로 돌릴 때처럼 값이 없는 경로에서
+ *  키 없는 제공자를 골라 실패하는 것을 막는다.)
  */
 export function resolveLlmProvider(): "gemini" | "openai" {
   const raw = process.env.LLM_PROVIDER?.trim().toLowerCase();

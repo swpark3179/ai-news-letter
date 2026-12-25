@@ -52,8 +52,13 @@ export type CategoryKey = "geek" | "show" | "github" | "hn" | "arxiv";
 export type SourceKind = "gh" | "hn" | "ax" | "gk" | "sh";
 export type TrendSource = "github" | "hn" | "arxiv" | "geeknews";
 export type LlmProviderName = "gemini" | "openai";
+/**
+ * 글을 쓴 쪽. API 로 부르는 LLM 에 Claude Code 스킬(/github-digest)이 더해진다 —
+ * 스킬은 코드가 부르는 제공자가 아니라서 LlmProviderName 에는 없다.
+ */
+export type DigestProvider = LlmProviderName | "claude";
 /** 수집 파이프라인 종류 — sync_runs.kind 의 CHECK 제약과 같은 값을 유지한다. */
-export type SyncRunKind = "geeknews" | "trend" | "showcase";
+export type SyncRunKind = "geeknews" | "trend" | "showcase" | "github";
 
 // ---------------------------------------------------------------------------
 // 테이블 행
@@ -170,13 +175,113 @@ export interface TrendItemRow {
   deck: string | null;
   body: Block[];
   tags: string[];
-  llm_provider: LlmProviderName | null;
+  llm_provider: DigestProvider | null;
   llm_model: string | null;
   status: "published" | "review" | "hidden";
   view_count: number;
   collected_at: string;
   collected_date: string;
 }
+
+/**
+ * README 수집 상태.
+ *   pending  아직 받지 않았다
+ *   ok       받았다
+ *   none     README 가 없는 저장소다
+ *   failed   받다가 실패했다 (3번이면 그만둔다)
+ */
+export type ReadmeStatus = "pending" | "ok" | "none" | "failed";
+
+/** GitHub 트렌딩에 오른 저장소. AI 없이 채운다 (sync/github.ts). */
+export interface GithubRepoRow {
+  /** PK — https://github.com/{owner}/{name}. trend_items.source_url 과 같은 값 */
+  url: string;
+  public_id: string;
+  full_name: string;
+  /** 영어 원문 */
+  description: string | null;
+  language: string | null;
+  stars: number | null;
+  topics: string[];
+  homepage: string | null;
+  meta_fetched_at: string | null;
+  /** 저장소가 404 · 451 로 사라진 것을 안 시각 */
+  gone_at: string | null;
+  /** 이미지를 뺀 마크다운. 없으면 빈 문자열 */
+  readme_md: string;
+  readme_chars: number;
+  readme_truncated: boolean;
+  readme_status: ReadmeStatus;
+  readme_attempts: number;
+  readme_error: string | null;
+  readme_fetched_at: string | null;
+  is_hidden: boolean;
+  first_seen_at: string;
+  first_seen_date: string;
+  last_seen_at: string;
+  last_seen_date: string;
+  updated_at: string;
+}
+
+/** 순위표 한 줄. (기간, 날짜 KST) 마다 보드가 하나다. RPC save_github_board 로만 쓴다. */
+export interface GithubTrendingRow {
+  period: "daily" | "weekly" | "monthly";
+  snapshot_date: string;
+  rank: number;
+  repo_url: string;
+  stars_in_period: number | null;
+  stars: number | null;
+  captured_at: string;
+}
+
+/** 한글 정리 대기 목록 (digest_queue 뷰, service_role 전용). */
+export interface DigestQueueRow {
+  url: string;
+  full_name: string;
+  description: string | null;
+  language: string | null;
+  stars: number | null;
+  /** 마지막으로 오른 보드의 날짜 · 기간 · 순위. 순위를 저장하기 전의 저장소는 null */
+  last_seen: string | null;
+  period: GithubTrendingRow["period"] | null;
+  rank: number | null;
+  stars_in_period: number | null;
+  /** 작을수록 먼저 — daily 0 · weekly 100 · monthly 200 + 순위 */
+  priority: number;
+  readme_status: ReadmeStatus;
+  readme_chars: number;
+  /** 글을 쓸 재료가 갖춰졌다 */
+  ready: boolean;
+  /** ready 이고 아직 정리글이 없다 */
+  pending: boolean;
+  /** 이하 digest_* · digested_at 은 정리글이 있을 때만 */
+  digest_provider: DigestProvider | null;
+  digest_model: string | null;
+  digest_title: string | null;
+  digest_deck: string | null;
+  digested_at: string | null;
+  first_seen_at: string;
+  /** 글쓴이에게 주는 재료. 목록만 볼 때는 고르지 않는다 (한 건에 8천 자) */
+  material: string;
+}
+
+/** RPC digest_save 의 답. 형식이 틀린 초안은 답이 아니라 예외로 온다. */
+export type DigestSaveResult =
+  | {
+      saved: true;
+      action: "inserted" | "updated";
+      url: string;
+      public_id: string;
+      previous_provider: DigestProvider | null;
+      previous_title: string | null;
+    }
+  | {
+      saved: false;
+      reason: "exists";
+      url: string;
+      provider: DigestProvider | null;
+      title: string;
+    };
 
 export interface SyncLogEntry {
   at: string;

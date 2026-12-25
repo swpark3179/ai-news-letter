@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { config as loadEnv } from "dotenv";
 import { enableEnvProxy } from "@/lib/proxy";
 
@@ -14,8 +15,10 @@ if (proxy) console.log(`· 프록시 사용: ${proxy}`);
 
 export interface CliArgs {
   dryRun: boolean;
-  /** LLM 으로 만들어 보기만 하고 저장하지 않음 (sync:trend) */
+  /** LLM 으로 만들어 보기만 하고 저장하지 않음 (sync:trend, digest) */
   preview: boolean;
+  /** 이미 정리된 저장소를 다시 쓴다 (digest) */
+  redo: boolean;
   limit: number | null;
   provider: "gemini" | "openai" | undefined;
   days: number | null;
@@ -31,6 +34,7 @@ export function parseArgs(argv: string[] = process.argv.slice(2)): CliArgs {
   const args: CliArgs = {
     dryRun: false,
     preview: false,
+    redo: false,
     limit: null,
     provider: undefined,
     days: null,
@@ -53,17 +57,26 @@ export function parseArgs(argv: string[] = process.argv.slice(2)): CliArgs {
       case "--preview":
         args.preview = true;
         break;
+      case "--redo":
+        args.redo = true;
+        break;
       case "--limit":
         args.limit = Number(value);
         break;
       case "--provider":
-        if (value === "gemini" || value === "openai") args.provider = value;
+        // 틀린 값을 무시하면 고른 적 없는 모델로 글을 써서 저장한다.
+        if (value !== "gemini" && value !== "openai") {
+          console.error("--provider 는 gemini 또는 openai 입니다.");
+          process.exit(1);
+        }
+        args.provider = value;
         break;
       case "--days":
         args.days = Number(value);
         break;
       case "--url":
-        args.url = value ?? null;
+        // 값을 빠뜨린 --url 을 null 로 두면 진단이 아니라 저장하는 정식 실행이 된다.
+        args.url = value ?? "";
         break;
       case "--source":
         if (value === "geeknews" || value === "showcase") args.source = value;
@@ -99,6 +112,12 @@ export function requireSupabaseEnv(): void {
     );
     process.exit(1);
   }
+}
+
+/** Actions 실행 화면의 Summary 탭에 렌더된 채로 남긴다. 로컬에서는 아무 일도 하지 않는다. */
+export function stepSummary(markdown: string): void {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, `${markdown}\n`);
 }
 
 export function fail(e: unknown): never {

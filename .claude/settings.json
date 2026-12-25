@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.*__(execute_sql|apply_migration|run_notebook|create_notebook|deploy_edge_function|create_edge_function_secret|merge_branch|reset_branch|rebase_branch|delete_branch|pause_project|restore_project)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/skills/github-digest/check-sql.mjs", "--if-called"],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

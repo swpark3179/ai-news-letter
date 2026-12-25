@@ -12,8 +12,7 @@ import { LlmError, type JsonSchema, type LlmProvider } from "./types";
  *
  * gpt-5.6 계열 주의사항 두 가지:
  *   - temperature 를 보내지 않는다. 이 계열은 1 만 받아서, 값을 넣는 순간
- *     400 이 된다. Gemini 쪽(gemini.ts)이 0.4 를 쓰고 있어 여기도 맞추고 싶어
- *     보이지만 맞추면 안 된다.
+ *     400 이 된다. Gemini 쪽(gemini.ts)도 같은 이유로 보내지 않는다.
  *   - 추론 토큰이 max_completion_tokens 안에서 함께 소모된다. 상한이 빡빡하면
  *     본문이 중간에 끊기고, 끊긴 JSON 은 파싱 실패로 배치가 통째로 버려진다
  *     (sync/trend.ts 의 배치 단위 건너뛰기).
@@ -59,7 +58,7 @@ export class OpenAiProvider implements LlmProvider {
         });
         return res.choices[0]?.message?.content ?? "";
       } catch (e) {
-        throw new LlmError("openai", "생성 요청 실패", e);
+        throw LlmError.fromRequest("openai", e);
       }
     });
 
@@ -70,7 +69,7 @@ export class OpenAiProvider implements LlmProvider {
     try {
       return JSON.parse(text) as T;
     } catch (e) {
-      throw new LlmError("openai", `JSON 파싱 실패: ${text.slice(0, 200)}`, e);
+      throw new LlmError("openai", `JSON 파싱 실패: ${text.slice(0, 200)}`, { cause: e });
     }
   }
 }

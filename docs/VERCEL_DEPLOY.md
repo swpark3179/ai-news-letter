@@ -15,10 +15,10 @@
                                  │
                                  │ anon 키로 mobile_* 뷰만 읽는다 (서버 컴포넌트)
                                  ▼
-   모바일 앱 ── anon 키 ──▶  Supabase  (Postgres — 웹 · 앱 모두 mobile_* 뷰 5개만)
+   모바일 앱 ── anon 키 ──▶  Supabase  (Postgres — 웹 · 앱 모두 mobile_* 뷰 8개만)
                                  ▲
                                  │ 매일 07:00 · 11:30 KST 회차 (pg_cron 이 workflow_dispatch 로 깨움)
-                          GitHub Actions  (긱뉴스 · 트렌드 · 쇼케이스 수집 + LLM 기사 작성)
+                          GitHub Actions  (긱뉴스 · GitHub · 쇼케이스 수집 + GitHub 한글 정리)
 ```
 
 | 역할 | 담당 | 비고 |
@@ -27,9 +27,9 @@
 | 데이터 | **Supabase** | 브라우저에 Supabase 키를 내려보내지 않습니다 |
 | 정기 수집 | **GitHub Actions** | Vercel 이 아닙니다 — 아래 이유 참고 |
 
-**수집을 Vercel 에 두지 않는 이유** — 트렌드 브리핑 수집은 LLM 호출 간격 때문에
+**수집을 Vercel 에 두지 않는 이유** — 본문 수집과 한글 정리는 요청 간격 때문에
 수 분에서 수십 분이 걸립니다. Vercel 함수는 300초(Hobby) / 800초(Pro)에서 잘리지만
-GitHub Actions 러너는 45분까지 돕니다 → [GITHUB_ACTIONS_SETUP.md](GITHUB_ACTIONS_SETUP.md)
+GitHub Actions 의 작업은 30분까지 돌게 두었습니다 → [GITHUB_ACTIONS_SETUP.md](GITHUB_ACTIONS_SETUP.md)
 
 ---
 
