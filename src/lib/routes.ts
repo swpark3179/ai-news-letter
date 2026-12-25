@@ -55,9 +55,12 @@ export const routes = {
     return null;
   },
 
-  /** 목록 한 줄이 가리키는 이 사이트 안의 상세. 없으면 null. */
+  /**
+   * 목록 한 줄이 가리키는 이 사이트 안의 상세. 없으면 null — 부르는 쪽이 원문으로 보낸다.
+   * 아직 한글로 정리하지 않은 저장소는 mobile_trend_detail 에 없으므로 상세도 없다.
+   */
   item(item: FeedItem): string | null {
-    if (item.type === "trend") return routes.trend(item);
+    if (item.type === "trend") return item.has_digest ? routes.trend(item) : null;
     return routes.hada(item.type, item.key);
   },
 };

@@ -37,7 +37,7 @@ export default function Header() {
         <div className={s.right}>
           <Link
             href="/search"
-            title="기사 · 저장소 · 논문 검색"
+            title="글 · 저장소 검색"
             aria-label="검색"
             className={s.iconBtn}
           >

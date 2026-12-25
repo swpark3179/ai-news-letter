@@ -158,10 +158,10 @@ Hacker News · arXiv 의 공개 글과 그것을 요약한 기사뿐이고, **�
 
 | # | 동작 | 기대 결과 |
 |---|---|---|
-| 1 | `/` | 1면 — 머리기사 · GitHub/HN/arXiv 3열 · 긱뉴스/쇼케이스 사이드바, 그날 것 전부 |
+| 1 | `/` | 1면 — 머리기사 · GitHub 순위 3열 · 긱뉴스/쇼케이스 사이드바 |
 | 2 | `/sections/geek` | 긱뉴스 최근 7일, 날짜마다 구분 · 「더 이전 7일」로 넘어감 |
-| 3 | `/sections/hn?q=agent` | 그 카테고리 안 검색 |
-| 4 | `/search?q=claude` | 다섯 카테고리 검색 결과 |
+| 3 | `/sections/github?q=agent` | 그 카테고리 안 검색 |
+| 4 | `/search?q=claude` | 긱뉴스 · 쇼케이스 · GitHub 검색 결과 |
 | 5 | 긱뉴스 글 하나 열기 | `/articles/geek/<id>` — 본문이 이 사이트 안에서 보임 |
 | 6 | 트렌드 기사 하나 열기 | `/articles/trend/<id>` 상세 |
 | 7 | `/sections/trend?filter=hn` | `/sections/hn` 으로 308 (예전 주소) |

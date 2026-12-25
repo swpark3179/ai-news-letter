@@ -3,7 +3,7 @@ import type { Block, TrendSource } from "@/types/db";
 /**
  * 앱과 웹이 함께 읽는 Supabase 뷰의 행 모양.
  *
- * 정의는 supabase/migrations/0013 · 0016 · 0017 · 0019 에 있고, 열 이름을 그대로 쓴다.
+ * 정의는 supabase/migrations/0013 · 0016 · 0017 · 0019 · 0023 에 있고, 열 이름을 그대로 쓴다.
  * 웹은 표(geek_news · trend_items · showcase_items)를 직접 읽지 않는다 — 무엇이 보이는지
  * (숨긴 글 · 미공개 트렌드)와 목록의 지표 문구(meta)는 뷰 정의가 정한다.
  */
@@ -11,7 +11,7 @@ import type { Block, TrendSource } from "@/types/db";
 export type FeedType = "geek" | "trend" | "show";
 
 /**
- * mobile_feed · mobile_showcase 의 한 행.
+ * mobile_feed · mobile_showcase · mobile_stream 의 한 행.
  *
  * 쇼케이스 뷰에는 source · repo · public_id · source_variant · origin_url 이 없어
  * null 로 채우고, 반대로 maker 는 쇼케이스에만 있다.
@@ -43,6 +43,19 @@ export interface FeedItem {
   origin_url: string | null;
   /** 쇼케이스의 만든 사람 */
   maker: string | null;
+  /**
+   * 이 사이트에 읽을 글이 있는가. false 는 GitHub 저장소 중 아직 한글로 정리하지 않은
+   * 것뿐이고, 그때 title 은 영어 설명이거나 저장소 이름이다.
+   */
+  has_digest: boolean;
+}
+
+export type BoardPeriod = "daily" | "weekly" | "monthly";
+
+/** mobile_github_board 의 한 행 — 기간별 최신 순위. FeedItem 에 순위를 얹은 모양이다. */
+export interface BoardItem extends FeedItem {
+  period: BoardPeriod;
+  rank: number;
 }
 
 /** mobile_trend_detail 의 한 행 */

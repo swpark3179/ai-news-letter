@@ -41,12 +41,13 @@ export default async function TrendArticlePage({ params }: Props) {
   const sameDay = await getCategoryDay(category.key, item.collected_date);
   const related: RelatedItem[] = sameDay
     .filter((t) => t.key !== item.key)
-    .slice(0, 4)
     .flatMap((t) => {
       // trend_items.source 가 geeknews 인 행은 긱뉴스 카테고리로 묶여 이웃이 긱뉴스 글이 된다.
+      // 아직 정리하지 않은 저장소는 상세가 없어 빠진다.
       const href = routes.item(t);
       return href ? [{ t, href }] : [];
     })
+    .slice(0, 4)
     .map(({ t, href }) => ({
       href,
       kicker: t.repo ?? category.badge.label,
@@ -79,7 +80,7 @@ export default async function TrendArticlePage({ params }: Props) {
               {style.tag}
             </span>
             <span className={s.srcNote}>
-              {dotDate(item.collected_date)} 자동 수집 · 원문 1건을 요약한 게시물입니다
+              {dotDate(item.collected_date)} AI 정리 · 원문 1건을 요약한 게시물입니다
               {item.llm_model ? ` · ${item.llm_model}` : ""}
             </span>
           </div>

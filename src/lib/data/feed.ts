@@ -1,10 +1,17 @@
 import "server-only";
 
-import { CATEGORIES } from "@/lib/domain";
+import { ACTIVE_CATEGORIES } from "@/lib/domain";
 import { addDays } from "@/lib/format";
 import { supabaseRead } from "@/lib/supabase/read";
 import type { CategoryKey } from "@/types/db";
-import type { FeedItem, HadaContent, IssueRow, TrendDetail } from "@/types/feed";
+import type {
+  BoardItem,
+  BoardPeriod,
+  FeedItem,
+  HadaContent,
+  IssueRow,
+  TrendDetail,
+} from "@/types/feed";
 
 /**
  * 화면이 쓰는 읽기 쿼리 모음. 전부 anon 키로 모바일 뷰를 읽는다 (lib/supabase/read.ts).
@@ -18,6 +25,10 @@ import type { FeedItem, HadaContent, IssueRow, TrendDetail } from "@/types/feed"
 const FEED_COLUMNS =
   "type,key,source,repo,title,lede,meta,published_at,open_url,host,public_id,source_variant,collected_date,score,origin_url";
 
+/** 보드에는 수집일 · 지표 순서가 없고 순위가 있다 */
+const BOARD_COLUMNS =
+  "type,key,source,repo,title,lede,meta,published_at,open_url,host,public_id,source_variant,has_digest,period,rank,snapshot_date";
+
 /** mobile_showcase 에는 트렌드 전용 열과 origin_url 이 없고, 대신 maker 가 있다 */
 const SHOWCASE_COLUMNS =
   "type,key,title,lede,meta,published_at,open_url,host,maker,collected_date,score";
@@ -27,9 +38,10 @@ const WINDOW_LIMIT = 600;
 
 /**
  * 카테고리 하나를 읽는 질의의 출발점 — 어느 뷰를 어떤 조건으로 읽는지가 여기 한 곳에 있다.
- *   geek          mobile_feed      type = geek
- *   show          mobile_showcase
- *   github·hn·arxiv mobile_feed    type = trend, source = 그 값
+ *   geek       mobile_feed      type = geek
+ *   show       mobile_showcase
+ *   github     mobile_stream    source = github — 아직 한글로 정리하지 않은 저장소까지 나온다
+ *   hn·arxiv   mobile_feed      type = trend, source = 그 값 (수집을 멈춘 옛 글)
  */
 function fromCategory(cat: CategoryKey, columns?: string, count?: "exact") {
   const db = supabaseRead();
@@ -38,11 +50,17 @@ function fromCategory(cat: CategoryKey, columns?: string, count?: "exact") {
   if (cat === "show") {
     return db.from("mobile_showcase").select(columns ?? SHOWCASE_COLUMNS, opts);
   }
+  if (cat === "github") {
+    return db
+      .from("mobile_stream")
+      .select(columns ?? `${FEED_COLUMNS},has_digest`, opts)
+      .eq("source", "github");
+  }
   const q = db.from("mobile_feed").select(columns ?? FEED_COLUMNS, opts);
   return cat === "geek" ? q.eq("type", "geek") : q.eq("type", "trend").eq("source", cat);
 }
 
-/** 두 뷰의 열 차이를 메워 한 모양으로 만든다 */
+/** 뷰마다 다른 열을 메워 한 모양으로 만든다 */
 function toItem(r: Partial<FeedItem>): FeedItem {
   return {
     type: r.type ?? "geek",
@@ -61,6 +79,8 @@ function toItem(r: Partial<FeedItem>): FeedItem {
     score: r.score ?? null,
     origin_url: r.origin_url ?? null,
     maker: r.maker ?? null,
+    // 이 열이 없는 뷰에는 읽을 글이 있는 행만 나온다.
+    has_digest: r.has_digest ?? true,
   };
 }
 
@@ -169,16 +189,16 @@ export async function searchCategory(
   return { items: (data ?? []).map(toItem), total: count ?? data?.length ?? 0 };
 }
 
-/** 다섯 카테고리를 한꺼번에 — /search 화면 */
+/** 수집 중인 카테고리를 한꺼번에 — /search 화면 */
 export async function searchAll(
   raw: string,
   perCategory: number,
 ): Promise<Record<CategoryKey, SearchResult>> {
   const results = await Promise.all(
-    CATEGORIES.map((c) => searchCategory(c.key, raw, perCategory)),
+    ACTIVE_CATEGORIES.map((c) => searchCategory(c.key, raw, perCategory)),
   );
   return Object.fromEntries(
-    CATEGORIES.map((c, i) => [c.key, results[i]]),
+    ACTIVE_CATEGORIES.map((c, i) => [c.key, results[i]]),
   ) as Record<CategoryKey, SearchResult>;
 }
 
@@ -193,38 +213,71 @@ export interface EditionSlot {
 }
 
 export interface Edition {
-  /** 다섯 카테고리 중 가장 늦은 수집일 — 지면의 날짜 */
+  /** 세 칸 중 가장 늦은 수집일 — 지면의 날짜 */
   date: string | null;
-  slots: Record<CategoryKey, EditionSlot>;
+  geek: EditionSlot;
+  show: EditionSlot;
+  board: GithubBoard;
+}
+
+/** 기간마다 가장 최근에 받은 순위 */
+export type GithubBoard = Record<BoardPeriod, { date: string | null; items: BoardItem[] }>;
+
+export async function getGithubBoard(): Promise<GithubBoard> {
+  const { data, error } = await supabaseRead()
+    .from("mobile_github_board")
+    .select(BOARD_COLUMNS)
+    .order("period")
+    .order("rank")
+    .returns<(Partial<FeedItem> & Pick<BoardItem, "period" | "rank"> & { snapshot_date: string })[]>();
+
+  if (error) throw new Error(`GitHub 순위 조회 실패: ${error.message}`);
+
+  const slot = (period: BoardPeriod) => {
+    const rows = (data ?? []).filter((r) => r.period === period);
+    return {
+      date: rows[0]?.snapshot_date ?? null,
+      items: rows.map((r) => ({ ...toItem(r), period, rank: r.rank })),
+    };
+  };
+  return { daily: slot("daily"), weekly: slot("weekly"), monthly: slot("monthly") };
+}
+
+async function latestSlot(cat: CategoryKey): Promise<EditionSlot> {
+  const date = await getLatestDate(cat);
+  return { date, items: date ? await getCategoryDay(cat, date) : [] };
 }
 
 /**
- * 1면 — 카테고리마다 **마지막으로 수집한 날** 것을 전부 싣는다.
+ * 1면 — 긱뉴스 · 쇼케이스는 **마지막으로 수집한 날** 것을 전부, GitHub 은 기간별 최신 순위.
  *
- * 지면 하나의 날짜로 자르지 않는 이유: 수집은 07:00 · 11:30 에 카테고리별로 차례로 돌고,
- * arXiv 는 주말에 새 논문이 없다. 한 날짜로 자르면 아침 몇 분, 또는 주말 내내 칸이 빈다.
- * 칸마다 날짜를 붙여 「오늘 것」인지 아닌지는 읽는 사람이 바로 알 수 있게 한다.
+ * 지면 하나의 날짜로 자르지 않는 이유: 수집은 07:00 · 11:30 에 카테고리별로 차례로 돈다.
+ * 한 날짜로 자르면 아침 몇 분 동안 칸이 빈다. 칸마다 날짜를 붙여 「오늘 것」인지 아닌지는
+ * 읽는 사람이 바로 알 수 있게 한다.
  */
 export async function getEdition(): Promise<Edition> {
-  const dates = await Promise.all(CATEGORIES.map((c) => getLatestDate(c.key)));
-  const lists = await Promise.all(
-    CATEGORIES.map((c, i) => (dates[i] ? getCategoryDay(c.key, dates[i]) : [])),
-  );
+  const [geek, show, board] = await Promise.all([
+    latestSlot("geek"),
+    latestSlot("show"),
+    getGithubBoard(),
+  ]);
 
-  const slots = Object.fromEntries(
-    CATEGORIES.map((c, i) => [c.key, { date: dates[i], items: lists[i] }]),
-  ) as Record<CategoryKey, EditionSlot>;
-
-  const known = dates.filter((d): d is string => d !== null).sort();
-  return { date: known.at(-1) ?? null, slots };
+  const known = [geek.date, show.date, board.daily.date]
+    .filter((d): d is string => d !== null)
+    .sort();
+  return { date: known.at(-1) ?? null, geek, show, board };
 }
 
 /**
- * 1면 머리기사 — 그날 GitHub 에서 기간 별이 가장 많은 것. items 는 지표 순으로 와 있다
- * (getCategoryWindow 의 정렬).
+ * 1면 머리기사 — 한글 정리가 있는 저장소 중 순위가 가장 높은 것. 오늘 보드에 아직 하나도
+ * 없으면 이번 주, 이번 달 순으로 찾는다. 머리기사 자리는 본문이 있어야 채울 수 있다.
  */
-export function pickLead(github: FeedItem[]): FeedItem | null {
-  return github[0] ?? null;
+export function pickLead(board: GithubBoard): FeedItem | null {
+  return (
+    [...board.daily.items, ...board.weekly.items, ...board.monthly.items].find(
+      (i) => i.has_digest,
+    ) ?? null
+  );
 }
 
 // ---------------------------------------------------------------------------

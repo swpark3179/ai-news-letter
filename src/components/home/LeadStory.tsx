@@ -17,8 +17,8 @@ export default function LeadStory({ lead }: Props) {
   if (!lead) {
     return (
       <div className={s.emptyBlock}>
-        아직 오늘의 머리기사가 없습니다.
-        <div className={s.emptyHint}>npm run sync:trend</div>
+        아직 한글로 정리한 저장소가 없습니다.
+        <div className={s.emptyHint}>npm run digest</div>
       </div>
     );
   }
@@ -38,7 +38,7 @@ export default function LeadStory({ lead }: Props) {
         <span className={s.leadKicker}>오늘의 머리기사</span>
         <span className={s.dotSep} />
         <span className={s.leadNote}>
-          {style.label} · {shortDateKo(lead.collected_date)} 수집
+          {style.label} · {shortDateKo(lead.collected_date)} AI 정리
         </span>
       </div>
 

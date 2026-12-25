@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CATEGORIES } from "@/lib/domain";
+import { ACTIVE_CATEGORIES } from "@/lib/domain";
 import { routes } from "@/lib/routes";
 import { formatIssue, kstDateString, longDateKo, shortDateKo } from "@/lib/format";
 import type { EditionSlot } from "@/lib/data/feed";
@@ -9,9 +9,9 @@ import { slotNote } from "./slotNote";
 
 interface Props {
   issueNo: number;
-  /** 다섯 카테고리 중 가장 늦은 수집일 (YYYY-MM-DD). 아직 하나도 없으면 null */
+  /** 가장 늦은 수집일 (YYYY-MM-DD). 아직 하나도 없으면 null */
   editionDate: string | null;
-  slots: Record<CategoryKey, EditionSlot>;
+  slots: Partial<Record<CategoryKey, EditionSlot>>;
   today: Date;
 }
 
@@ -53,12 +53,15 @@ export default function Masthead({ issueNo, editionDate, slots, today }: Props) 
       <div className={s.ruleThin} />
 
       <div className={s.sectionNav}>
-        {CATEGORIES.map((c) => (
-          <Link key={c.key} href={routes.category(c.key)} className={s.sectionLink}>
-            <span className={s.sectionKo}>{c.ko}</span>
-            <span className={s.sectionCount}>{slotNote(slots[c.key], today)}</span>
-          </Link>
-        ))}
+        {ACTIVE_CATEGORIES.map((c) => {
+          const slot = slots[c.key];
+          return (
+            <Link key={c.key} href={routes.category(c.key)} className={s.sectionLink}>
+              <span className={s.sectionKo}>{c.ko}</span>
+              {slot && <span className={s.sectionCount}>{slotNote(slot, today)}</span>}
+            </Link>
+          );
+        })}
 
         <span className={`${s.statusPill} ${status.ok ? "" : s.statusPillStale}`}>
           <span className={`${s.statusDot} ${status.ok ? "" : s.statusDotStale}`} />
