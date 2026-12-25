@@ -68,8 +68,8 @@ public 뷰 8개    mobile_feed  mobile_showcase  mobile_trend_detail
                  mobile_github_board  mobile_github_repo                 웹 · 앱이 읽는 것
                  (+ digest_queue — 한글 정리 대기 목록, service_role 전용)
 graveyard        예전 기능(로그인 · 기사 · 모임 · 보관함)의 빈 표 12개
-ops · cron 잡 9개  수집 · 정리 워크플로를 07:00 · 11:30 KST 회차에 깨우는 pg_cron 잡 (0022 · 0024)
-시드             app_settings 의 issue_no · trend_sources
+ops · cron 잡 7개  수집 · 정리 워크플로를 07:00 · 11:30 KST 회차에 깨우는 pg_cron 잡 (0022 · 0024 · 0025)
+시드             app_settings 의 issue_no
 ```
 
 `graveyard` 에 표가 생기는 이유: 0002~0012 가 예전 기능의 표를 만들고, `0020` 이
@@ -102,10 +102,12 @@ ops · cron 잡 9개  수집 · 정리 워크플로를 07:00 · 11:30 KST 회차
 0022_sync_dispatch     pg_cron · pg_net 켜고 수집 워크플로를 깨우는 잡 6개
 0023_github_board      GitHub 표 2개 · 뷰 3개 · digest_queue · 저장 함수
 0024_github_dispatch   GitHub 수집 · 정리 잡 3개, HN/arXiv 스위치
+0025_remove_trend_dispatch  HN/arXiv 를 수집하던 잡 2개와 스위치 제거
 ```
 
 `0024` 는 `sync-github.yml` · `digest-github.yml` 이 main 에 올라간 뒤에 돌리세요. 먼저 돌리면
-GitHub 이 422 를 돌려줍니다. `0022` 만 다시 돌렸다면 `0024` 도 다시 돌립니다.
+GitHub 이 422 를 돌려줍니다. `0022` 를 다시 돌렸다면 `0024` · `0025` 도
+순서대로 다시 돌립니다.
 
 `0022` 는 GitHub 토큰이 Vault 에 들어 있어야 실제로 무언가를 보냅니다. 없으면 잡이
 경고만 남기고 넘어가므로 먼저 돌려 두어도 됩니다. 토큰 넣는 법은
@@ -133,7 +135,7 @@ GitHub 이 422 를 돌려줍니다. `0022` 만 다시 돌렸다면 `0024` 도 �
 | ⑫ | anon 에게 열린 것 | **뷰 8개의 SELECT 뿐** ← 가장 중요합니다 |
 | ⑳ | 뷰 끝의 웹용 열 | 3행 |
 | ㉑ | graveyard | 표 12개, anon 접근 `false` |
-| ㉒ | 정시 실행 cron 잡 | 9행, 모두 active |
+| ㉒ | 정시 실행 cron 잡 | 7행, 모두 active |
 | ㉔ | GitHub 응답 | 잡이 돈 뒤 `status_code = 204` |
 | ㉖ | GitHub 순위표 | 날짜마다 daily · weekly · monthly 세 줄 |
 
@@ -219,9 +221,9 @@ select kind, provider, status, fetched_count, inserted_count, skipped_count, err
 ## 관련 파일
 
 ```
-supabase/ALL_MIGRATIONS.sql   마이그레이션 24개 통합본 — 붙여넣기용 (생성물)
+supabase/ALL_MIGRATIONS.sql   마이그레이션 25개 통합본 — 붙여넣기용 (생성물)
 supabase/VERIFY.sql           적용 확인 쿼리 ①~㉘
-supabase/migrations/          개별 마이그레이션 0001~0024
+supabase/migrations/          개별 마이그레이션 0001~0025
 supabase/LIVE_ONLY.md         운영 DB 에만 있고 마이그레이션에는 없는 객체
 scripts/bundle-sql.mjs        npm run sql:bundle — 통합본 재생성
 ```

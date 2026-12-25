@@ -3,14 +3,12 @@ name: 수집 백업 (워치독)
 # 정시 수집의 백업.
 #
 # 주 경로는 Supabase pg_cron 이 07:00 · 11:30 KST 회차마다 수집 워크플로를
-# workflow_dispatch 로 깨우는 것이다 (supabase/migrations/0022 · 0024).
+# workflow_dispatch 로 깨우는 것이다 (supabase/migrations/0022 · 0024 · 0025).
 # 그 호출이 끊기면 — PAT 만료, Vault 비밀값 누락, Supabase 장애 — 아무도 수집을
 # 돌리지 않는다. 이 워크플로가 그 빈자리를 늦게라도 메운다.
 #
 # 하는 일: 가장 최근 회차가 시작된 뒤로 sync_runs 에 성공 기록이 없는 수집만 깨운다.
-#   - 긱뉴스 · GitHub · 쇼케이스는 항상 기대한다. HN/arXiv(trend)는 스위치
-#     (app_settings.trend_sources)가 켜져 있을 때만 — 돈이 드는 일이라 스위치를 읽지
-#     못하면 꺼진 것으로 본다.
+#   - 긱뉴스 · GitHub · 쇼케이스를 본다.
 #   - dry-run · preview 는 sync_runs 에 쓰지 않으므로 "돌았다" 로 잘못 세지 않는다.
 #   - 이미 저장된 URL 은 다시 저장되지 않고(ignoreDuplicates) GitHub 순위표는 같은 날 것을
 #     갈아 끼우므로 겹쳐 돌아도 무해하다.
@@ -89,24 +87,8 @@ jobs:
             echo "::warning::sync_runs 를 읽지 못했다 — 전부 빠진 것으로 보고 깨운다"
           fi
 
-          # HN/arXiv 스위치. hn · arxiv 밖의 값은 버린다 — 아래에서 워크플로 입력이 된다.
-          trend_sources=""
-          if resp=$(curl -fsS --max-time 30 \
-                "$SUPABASE_URL/rest/v1/app_settings?select=value&key=eq.trend_sources" \
-                -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-                -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"); then
-            trend_sources=$(echo "$resp" | jq -r '[.[0].value | arrays | .[] | select(. == "hn" or . == "arxiv")] | unique | join(",")') || trend_sources=""
-            echo "HN/arXiv 수집: ${trend_sources:-꺼짐}"
-          else
-            echo "::warning::trend_sources 를 읽지 못했다 — HN/arXiv 는 꺼진 것으로 본다"
-          fi
-          echo "trend_sources=$trend_sources" >> "$GITHUB_OUTPUT"
-
-          expected="geeknews github showcase"
-          if [ -n "$trend_sources" ]; then expected="$expected trend"; fi
-
           missing=""
-          for kind in $expected; do
+          for kind in geeknews github showcase; do
             case ",$ok," in
               *",$kind,"*) ;;
               *) missing="$missing $kind" ;;
@@ -120,22 +102,20 @@ jobs:
         if: steps.check.outputs.missing != ''
         env:
           MISSING: ${{ steps.check.outputs.missing }}
-          TREND_SOURCES: ${{ steps.check.outputs.trend_sources }}
         run: |
           missing=" $MISSING "
-          # wake <워크플로> [입력…]
+          # wake <워크플로>
           wake() {
             if [ "$DRY_RUN" = "true" ]; then
-              echo "[dry-run] $* 을 깨울 차례 — 건너뜀"
+              echo "[dry-run] $1 을 깨울 차례 — 건너뜀"
             else
-              echo "→ $*"
-              gh workflow run "$1" -R "$GITHUB_REPOSITORY" --ref main "${@:2}"
+              echo "→ $1"
+              gh workflow run "$1" -R "$GITHUB_REPOSITORY" --ref main
             fi
           }
 
           if [[ "$missing" == *" geeknews "* ]]; then wake sync-geeknews.yml; fi
           if [[ "$missing" == *" github "* ]]; then wake sync-github.yml; fi
-          if [[ "$missing" == *" trend "* ]]; then wake sync-trend-openai.yml -f "only=$TREND_SOURCES"; fi
           if [[ "$missing" == *" showcase "* ]]; then
             # 긱뉴스와 같은 사이트(news.hada.io)를 긁는다. 둘 다 깨울 때는 정시 경로처럼
             # 띄워서 403 을 피한다.

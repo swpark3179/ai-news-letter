@@ -177,12 +177,12 @@ Hacker News · arXiv 의 공개 글과 그것을 요약한 기사뿐이고, **�
 
 Vercel 과 GitHub Actions 는 **환경변수를 공유하지 않습니다.**
 
-1. GitHub 리포 → Settings → Secrets → `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
-   `OPENAI_API_KEY` 등록 → [GITHUB_ACTIONS_SETUP.md](GITHUB_ACTIONS_SETUP.md)
+1. GitHub 리포 → Settings → Secrets → `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+   등록 → [GITHUB_ACTIONS_SETUP.md](GITHUB_ACTIONS_SETUP.md)
 2. Actions 탭에서 **긱뉴스 동기화** 를 `dry_run: true` 로 1회 → 로그 확인
 3. `dry_run` 없이 1회 → 실제 적재
 4. 배포된 사이트를 새로고침 → 1면에 기사가 채워짐
-5. **트렌드 브리핑 동기화 (OpenAI)** 를 `limit: 5` 로 1회 → 품질 확인
+5. (`GEMINI_API_KEY` 를 등록했으면) **GitHub 한글 정리** 를 `preview: true`, `limit: 3` 으로 1회 → 품질 확인
 6. [GITHUB_ACTIONS_SETUP.md 4절](GITHUB_ACTIONS_SETUP.md#4-정시-실행-켜기-supabase-pg_cron) 로 정시 실행을 켜면
    매일 07:00 · 11:30 KST 회차에 자동 실행
 

@@ -74,9 +74,9 @@ export interface CategoryDef {
   /** 트렌드 카테고리면 trend_items.source 값, 긱뉴스 · 쇼케이스는 null */
   trendSource: TrendSource | null;
   /**
-   * 수집을 멈춘 카테고리 (supabase 0024, app_settings.trend_sources). 메뉴 · 1면 · 검색에서는
-   * 빠지지만 목록과 옛 글 주소는 계속 열린다 — 북마크가 404 가 되지 않게.
-   * 다시 켜려면 수집 스위치를 켜고 이 표시를 지운 뒤 NAV_ITEMS 에 되돌린다.
+   * 수집을 그만둔 카테고리 (supabase 0025). 메뉴 · 1면 · 검색에서는 빠지지만 목록과 옛 글
+   * 주소는 계속 열린다 — 북마크가 404 가 되지 않게.
+   * 되돌리려면 이 표시를 지우고 NAV_ITEMS 에 넣는다.
    */
   retired?: true;
 }

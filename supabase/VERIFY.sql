@@ -55,9 +55,8 @@ select column_name, is_generated, generation_expression
 -- ⑥ (0020 이후 없음) 유닛원 시드 — members 는 graveyard 로 옮겨 갔다 (㉑).
 
 
--- ⑦ 설정 — issue_no 와 trend_sources 2건 (0024 이후)
---    issue_no       mobile_issue 가 발행 호수를 계산할 때 읽는다.
---    trend_sources  HN/arXiv 수집 스위치. [] 가 정상(멈춤)이고, 켜면 ["hn","arxiv"] 다.
+-- ⑦ 설정 — issue_no 1건 (0025 이후)
+--    mobile_issue 가 발행 호수를 계산할 때 읽는다.
 select key, value from public.app_settings order by key;
 
 
@@ -249,16 +248,14 @@ select has_schema_privilege('anon', 'graveyard', 'USAGE')          as anon_접�
        has_schema_privilege('authenticated', 'graveyard', 'USAGE') as authenticated_접근;
 
 
--- ㉒ 수집 워크플로를 깨우는 cron 잡 (0022)
---    기대: 9행, active 모두 true. 시각은 UTC 다 (KST - 9시간).
+-- ㉒ 수집 워크플로를 깨우는 cron 잡 (0022 · 0024 · 0025)
+--    기대: 7행, active 모두 true. 시각은 UTC 다 (KST - 9시간).
 --      sync-geeknews-0700  0 22 * * *    sync-geeknews-1130  30 2 * * *
 --      sync-github-0710    10 22 * * *   sync-github-1140    40 2 * * *
 --      sync-showcase-0720  20 22 * * *   sync-showcase-1150  50 2 * * *
 --      sync-digest-0740    40 22 * * *
---      sync-trend-0710     10 22 * * *   sync-trend-1140     40 2 * * *
---    sync-trend-* 는 켜져 있는 것이 정상이다. HN/arXiv 를 멈춘 것은 잡이 아니라
---    app_settings.trend_sources 다 (⑦) — 비어 있으면 함수가 아무것도 보내지 않는다.
---    0022 만 따로 다시 돌렸다면 0024 도 다시 돌리세요. 새 워크플로 둘이 막힌다.
+--    sync-trend-* 가 보이면 0025 가 적용되지 않았거나, 0022 를 다시 돌린 것이다.
+--    0022 를 다시 돌렸다면 0024 · 0025 도 순서대로 다시 돌리세요.
 select jobname, schedule, active, command
   from cron.job
  where jobname like 'sync-%'

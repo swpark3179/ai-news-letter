@@ -76,7 +76,7 @@ SQL 로는 지울 수 없어(`storage.protect_delete` 트리거) 대시보드에
 
 **남기는 것:** `geek_news` · `showcase_items` · `trend_items` · `hada_contents` ·
 `github_repos` · `github_trending`(0023) ·
-`app_settings`(`mobile_issue` 가 `issue_no` 를, 수집 예약이 `trend_sources` 를 읽는다 —
-나머지 키는 `0021` 이 지운다) · `sync_runs`(수집 실행 기록) · `touch_updated_at()`
+`app_settings`(`mobile_issue` 가 `issue_no` 를 읽는다 — 나머지 키는 `0021` · `0025` 가
+지운다) · `sync_runs`(수집 실행 기록) · `touch_updated_at()`
 (`app_settings` · `github_repos` 트리거) · 모바일 뷰 8개 · `digest_queue` ·
 `save_github_board()` · `digest_save()`(0023, service_role 전용).
