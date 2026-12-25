@@ -248,7 +248,7 @@ async function reviewDraft(llm: LlmProvider, repo: QueueItem, draft: DigestDraft
       context: repo.material,
       title: draft.title,
       deck: draft.deck,
-      body: draft.body.map((b) => b.t ?? ""),
+      body: draft.body,
     }),
     schema: REVIEW_SCHEMA,
     // 줄마다 근거를 옮겨 적고 생각도 길게 하므로 상한을 넉넉히 둔다. 잘리면 글을 버린다.
@@ -258,7 +258,9 @@ async function reviewDraft(llm: LlmProvider, repo: QueueItem, draft: DigestDraft
 
   if (!Array.isArray(res?.fixes)) throw new DraftRejected("검토 결과를 읽을 수 없습니다");
   // 목록 항목을 잇는 줄바꿈이 wrong 에 들어올 수 있어 cleanLine 을 쓰지 않는다.
-  const text = (v: unknown) => (typeof v === "string" ? v.replaceAll("\0", "").trim() : "");
+  // 줄 번호는 빼라고 해도 붙여 올 때가 있다.
+  const text = (v: unknown) =>
+    typeof v === "string" ? v.replaceAll("\0", "").trim().replace(/^\[\d+\]\s*/, "") : "";
   const fixes = res.fixes.map((f) => ({
     wrong: text(f?.wrong),
     why: text(f?.why),
