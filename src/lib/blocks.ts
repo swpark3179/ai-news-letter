@@ -99,9 +99,9 @@ export function normalizeDraftBody(raw: unknown): Block[] {
 
     const block: Block = {
       type: type === "head" || type === "quote" || type === "list" ? type : "text",
-      t: t.replaceAll("\0", ""),
+      t: t.replaceAll("\0", "").trim(),
     };
-    if (block.type === "head" && block.t.trim().length > HEAD_MAX_CHARS) block.type = "text";
+    if (block.type === "head" && block.t.length > HEAD_MAX_CHARS) block.type = "text";
     if (block.type === "list") block.t = listItems(block).join("\n");
     if (blockHasContent(block)) out.push(block);
   }

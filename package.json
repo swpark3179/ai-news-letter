@@ -13,6 +13,7 @@
     "sync:hada-content": "tsx scripts/sync/hada-content.ts",
     "sync:showcase": "tsx scripts/sync/showcase.ts",
     "sync:trend": "tsx scripts/sync/trend.ts",
+    "digest": "tsx scripts/sync/digest.ts",
     "sql:bundle": "node scripts/bundle-sql.mjs"
   },
   "dependencies": {
