@@ -14,7 +14,8 @@ anon 키로 직접 읽습니다 (`supabase/migrations/0013` · `0016` · `0017` 
 
 ## 카테고리
 
-앱의 탭 · 칩과 같은 다섯 갈래입니다.
+앱의 탭과 같은 세 갈래이고, 수집을 멈춘 둘은 메뉴에서 빠졌습니다. 옛 목록과 글 주소는
+계속 열립니다 (`src/lib/domain.ts` 의 `retired`).
 
 | 카테고리 | 출처 | 채우는 방법 |
 |---|---|---|
@@ -24,8 +25,9 @@ anon 키로 직접 읽습니다 (`supabase/migrations/0013` · `0016` · `0017` 
 | Hacker News | Hacker News | **수집 멈춤** (LLM 기사). 켜는 법은 [GITHUB_ACTIONS_SETUP 4절](docs/GITHUB_ACTIONS_SETUP.md#hn--arxiv-되살리기) |
 | arXiv | arXiv | 같음 |
 
-웹과 앱은 같은 뷰(`mobile_feed` · `mobile_showcase` · `mobile_trend_detail` ·
-`mobile_hada_content` · `mobile_issue`)를 같은 anon 키로 읽습니다. 쇼케이스의
+웹과 앱은 같은 뷰(`mobile_feed` · `mobile_stream` · `mobile_github_board` ·
+`mobile_showcase` · `mobile_trend_detail` · `mobile_hada_content` · `mobile_issue`)를 같은
+anon 키로 읽습니다. 쇼케이스의
 스키마와 조회 방법은 [docs/SHOWCASE_QUERY.md](docs/SHOWCASE_QUERY.md) 를 보세요.
 
 ---
@@ -52,11 +54,11 @@ npm run dev                          # http://localhost:3000
 
 | 경로 | 내용 |
 |---|---|
-| `/` | 1면 — 카테고리마다 마지막으로 수집한 날 것을 전부. 머리기사 3단 조판, GitHub · HN · arXiv 3열, 긱뉴스 · 쇼케이스 사이드바 |
+| `/` | 1면 — 머리기사 3단 조판, GitHub 순위 3열(오늘 · 이번 주 · 이번 달), 긱뉴스 · 쇼케이스 사이드바(마지막으로 수집한 날 것 전부) |
 | `/sections/[geek\|show\|github\|hn\|arxiv]` | 카테고리 목록 — 수집한 날로 묶어 7일씩 (`?until=YYYY-MM-DD`), `?q=` 검색 |
-| `/search?q=` | 다섯 카테고리 한꺼번에 검색 |
+| `/search?q=` | 긱뉴스 · 쇼케이스 · GitHub 한꺼번에 검색 |
 | `/articles/geek/[...ref]` · `/articles/show/[...ref]` | 긱뉴스 · 쇼케이스 본문 (`mobile_hada_content` 의 마크다운) |
-| `/articles/trend/[publicId]` | 트렌드 브리핑 상세 |
+| `/articles/trend/[publicId]` | AI 가 쓴 한국어 글. 아직 글이 없는 저장소는 상세 대신 GitHub 으로 보낸다 |
 
 예전 주소 `/sections/trend?filter=<출처>` 는 `/sections/<출처>` 로 308 리다이렉트됩니다.
 
