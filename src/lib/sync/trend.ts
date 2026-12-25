@@ -6,6 +6,7 @@ import {
   TREND_SYSTEM_PROMPT,
   buildTrendUserPrompt,
   getLlm,
+  type DraftFix,
   type LlmProvider,
   type TrendDraftBatch,
   type TrendSourceInput,
@@ -83,6 +84,8 @@ export interface TrendPreview {
   tags: string[];
   /** 이미 실려 있던 항목이면 지금 실린 제목 · 덱 (비교용) */
   previous: { title: string; deck: string | null } | null;
+  /** 검토에서 고친 것 (GitHub 한글 정리만). 글은 이미 고친 뒤의 것이다. */
+  fixes?: DraftFix[];
 }
 
 interface Candidate {
