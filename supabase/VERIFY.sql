@@ -5,8 +5,8 @@
 -- =============================================================================
 
 -- ① public 의 테이블
---    기대 (0020 이후): app_settings, geek_news, hada_contents, showcase_items,
---                     sync_runs, trend_items
+--    기대 (0023 이후): app_settings, geek_news, github_repos, github_trending,
+--                     hada_contents, showcase_items, sync_runs, trend_items
 --    운영 DB 에는 collector_receipts · collector_transfers · collector_trend_pending 이
 --    더 있다 (LIVE_ONLY.md B). 0020 이 graveyard 로 옮긴 표는 ㉑ 에서 본다.
 select table_name
@@ -27,14 +27,14 @@ select tablename, rowsecurity
 --    기대: 0 rows
 --
 --    표에 직접 닿을 수 있는 것은 service_role 뿐이다. 0013 이후로 anon 도 읽는
---    것이 생겼지만, 그건 표가 아니라 뷰 3개이고 정책이 아니라 grant 로 열려 있다
+--    것이 생겼지만, 그건 표가 아니라 뷰 8개이고 정책이 아니라 grant 로 열려 있다
 --    (아래 ⑪⑫⑬). 그래서 여기는 여전히 0 rows 여야 한다.
 select schemaname, tablename, policyname
   from pg_policies
  where schemaname = 'public';
 
 
--- ④ 인덱스가 만들어졌는가 (0020 이후 9개 — 운영은 collector 인덱스가 더 있다)
+-- ④ 인덱스가 만들어졌는가 (0023 이후 13개 — 운영은 collector 인덱스가 더 있다)
 --    scraps · 모바일 로그인 인덱스는 표를 따라 graveyard 로 옮겨 갔다.
 select tablename, indexname
   from pg_indexes
@@ -55,7 +55,9 @@ select column_name, is_generated, generation_expression
 -- ⑥ (0020 이후 없음) 유닛원 시드 — members 는 graveyard 로 옮겨 갔다 (㉑).
 
 
--- ⑦ 발행 설정 — 0021 이후 issue_no 1건 (mobile_issue 가 읽는다)
+-- ⑦ 설정 — issue_no 와 trend_sources 2건 (0024 이후)
+--    issue_no       mobile_issue 가 발행 호수를 계산할 때 읽는다.
+--    trend_sources  HN/arXiv 수집 스위치. [] 가 정상(멈춤)이고, 켜면 ["hn","arxiv"] 다.
 select key, value from public.app_settings order by key;
 
 
@@ -71,9 +73,9 @@ select id, name, public, file_size_limit from storage.buckets;
 -- ⑩ (0020 이후 없음) members.epid — members 는 graveyard 로 옮겨 갔다 (㉑).
 
 
--- ⑪ 모바일 읽기 뷰 5개가 만들어졌는가 (0013 · 0016 · 0017)
---    기대: mobile_feed, mobile_hada_content, mobile_issue, mobile_showcase,
---          mobile_trend_detail
+-- ⑪ 모바일 읽기 뷰 8개가 만들어졌는가 (0013 · 0016 · 0017 · 0023)
+--    기대: mobile_feed, mobile_github_board, mobile_github_repo, mobile_hada_content,
+--          mobile_issue, mobile_showcase, mobile_stream, mobile_trend_detail
 select table_name
   from information_schema.views
  where table_schema = 'public'
@@ -81,9 +83,9 @@ select table_name
  order by table_name;
 
 
--- ⑫ anon 이 읽을 수 있는 것이 그 다섯 뷰뿐인가 (0018)  ← 이 파일에서 제일 중요한 항목
+-- ⑫ anon 이 읽을 수 있는 것이 그 여덟 뷰뿐인가 (0018 · 0023)  ← 이 파일에서 제일 중요한 항목
 --
---    기대: 정확히 5행. ⑪ 의 다섯 뷰 각각의 SELECT.
+--    기대: 정확히 8행. ⑪ 의 여덟 뷰 각각의 SELECT.
 --
 --    **여기에 그 밖의 것이 보이면 즉시 회수하세요.** anon 키는 앱 바이너리에 실려
 --    있어 사실상 공개된 값이다. 이 목록에 geek_news 같은 원본 표가 있으면 숨긴
@@ -121,6 +123,9 @@ select p.oid::regprocedure as anon_이_실행할_수_있는_definer_함수
 --    set role anon; select * from public.mobile_issue;                -- 한 행이 나와야 정상
 --    set role anon; explain delete from public.mobile_trend_detail where key = '-';  -- permission denied 가 정상
 --    set role anon; explain update public.mobile_showcase set title = title;          -- permission denied 가 정상
+--    set role anon; select count(*) from public.mobile_stream;        -- 행 수가 나와야 정상 (0023)
+--    set role anon; select count(*) from public.digest_queue;         -- permission denied 가 정상 (0023)
+--    set role anon; select count(*) from public.github_repos;         -- permission denied 가 정상 (0023)
 --    set role anon; select count(*) from public.geek_news;            -- permission denied 가 정상
 --    set role anon; select count(*) from public.trend_items;          -- permission denied 가 정상
 --    set role anon; select count(*) from public.scraps;               -- permission denied 가 정상
@@ -128,15 +133,23 @@ select p.oid::regprocedure as anon_이_실행할_수_있는_definer_함수
 --    reset role;
 
 
--- ⑭ 뷰가 숨긴 항목을 걸러 내는가 (0013)
---    기대: 두 값이 0. 뷰 정의의 is_hidden / status 필터가 살아 있는지 본다.
+-- ⑭ 뷰가 숨긴 항목을 걸러 내는가 (0013 · 0023)
+--    기대: 네 값이 0. 뷰 정의의 is_hidden / status 필터가 살아 있는지 본다.
 select
   (select count(*) from public.mobile_feed f
      join public.geek_news g on g.url = f.key
     where f.type = 'geek' and g.is_hidden)                        as 숨긴_긱뉴스가_샌_건수,
   (select count(*) from public.mobile_feed f
      join public.trend_items t on t.source_url = f.key
-    where f.type = 'trend' and t.status <> 'published')           as 미공개_트렌드가_샌_건수;
+    where f.type = 'trend' and t.status <> 'published')           as 미공개_트렌드가_샌_건수,
+  (select count(*) from (select key from public.mobile_stream
+                         union all select key from public.mobile_github_board
+                         union all select key from public.mobile_github_repo) v
+     join public.github_repos r on r.url = v.key
+     left join public.trend_items t on t.source_url = r.url
+    where r.is_hidden or t.status <> 'published')                 as 숨긴_저장소가_샌_건수,
+  (select count(*) from (select key from public.mobile_stream
+                          group by key having count(*) > 1) d)    as 오늘에서_겹친_key;
 
 
 -- ⑮ 앱이 볼 최신 상태 (0013)
@@ -237,10 +250,15 @@ select has_schema_privilege('anon', 'graveyard', 'USAGE')          as anon_접�
 
 
 -- ㉒ 수집 워크플로를 깨우는 cron 잡 (0022)
---    기대: 6행, active 모두 true. 시각은 UTC 다 (KST - 9시간).
+--    기대: 9행, active 모두 true. 시각은 UTC 다 (KST - 9시간).
 --      sync-geeknews-0700  0 22 * * *    sync-geeknews-1130  30 2 * * *
---      sync-trend-0710     10 22 * * *   sync-trend-1140     40 2 * * *
+--      sync-github-0710    10 22 * * *   sync-github-1140    40 2 * * *
 --      sync-showcase-0720  20 22 * * *   sync-showcase-1150  50 2 * * *
+--      sync-digest-0740    40 22 * * *
+--      sync-trend-0710     10 22 * * *   sync-trend-1140     40 2 * * *
+--    sync-trend-* 는 켜져 있는 것이 정상이다. HN/arXiv 를 멈춘 것은 잡이 아니라
+--    app_settings.trend_sources 다 (⑦) — 비어 있으면 함수가 아무것도 보내지 않는다.
+--    0022 만 따로 다시 돌렸다면 0024 도 다시 돌리세요. 새 워크플로 둘이 막힌다.
 select jobname, schedule, active, command
   from cron.job
  where jobname like 'sync-%'
@@ -294,3 +312,37 @@ select name,
   from vault.decrypted_secrets
  where name in ('github_dispatch_token', 'github_dispatch_repo')
  order by name;
+
+
+-- ㉖ GitHub 보드가 날마다 쌓이는가 (0023)
+--    기대: 최근 날짜마다 daily · weekly · monthly 세 줄. 실측은 daily 11~23 · weekly 15
+--          안팎 · monthly 18 안팎이다.
+--    오늘 줄이 없으면 sync-github 이 실패한 것이다. 줄은 있는데 순위가 며칠째 똑같다면
+--    GitHub 의 트렌딩 페이지가 멈춘 것일 수 있다 — 2026년 11월 말에 그런 적이 있다.
+select snapshot_date, period, count(*) as 저장소_수,
+       max(captured_at) at time zone 'Asia/Seoul' as 받은_시각_kst
+  from public.github_trending
+ where snapshot_date > (timezone('Asia/Seoul', now()))::date - 7
+ group by snapshot_date, period
+ order by snapshot_date desc, period;
+
+
+-- ㉗ README 를 얼마나 받았는가 (0023)
+--    처음에는 pending 이 많고, 실행마다 40개까지 줄어든다.
+--    failed 가 눈에 띄게 많으면 readme_error 를 보세요.
+select readme_status, count(*) as 저장소_수, round(avg(readme_chars)) as 평균_글자수,
+       count(*) filter (where readme_truncated) as 상한에_걸린_건수
+  from public.github_repos
+ group by readme_status
+ order by readme_status;
+
+
+-- ㉘ 한글 정리를 기다리는 저장소 (0023)
+--    대기가 며칠째 늘기만 하면 정리가 멈춘 것이다. 스킬(/github-digest)을 돌리거나
+--    GEMINI_API_KEY 와 "GitHub 한글 정리" 워크플로를 확인하세요.
+select count(*)                                           as 대기,
+       (now()::date - min(first_seen_at)::date)           as 가장_오래된_것_일수,
+       (select max(collected_at) at time zone 'Asia/Seoul'
+          from public.trend_items where source = 'github') as 마지막_정리_kst
+  from public.digest_queue
+ where pending;

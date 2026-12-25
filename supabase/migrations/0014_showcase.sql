@@ -64,6 +64,10 @@ revoke all on public.showcase_items from anon, authenticated;
 --   0005_ops.sql 이 create table 안에 인라인 CHECK 로 만든 제약이라 이름이
 --   자동 생성됐다. 이름을 넘겨짚지 않고 'geeknews' 를 언급하는 CHECK 를 찾아
 --   지운 뒤 다시 만든다 — 여러 번 실행해도 안전하다.
+--
+--   not valid 인 이유: 0023 이 'github' 을 더한 뒤 이 파일을 다시 돌리면 이미 쌓인
+--   github 행 때문에 멈춘다. 기존 행 검사를 건너뛰고, 뒤에 오는 0023 이 넓힌 목록으로
+--   검사까지 마친 제약을 다시 만든다.
 -- ---------------------------------------------------------------------------
 do $$
 declare
@@ -81,7 +85,7 @@ begin
 
   alter table public.sync_runs
     add constraint sync_runs_kind_check
-    check (kind in ('geeknews', 'trend', 'showcase'));
+    check (kind in ('geeknews', 'trend', 'showcase')) not valid;
 end $$;
 
 comment on column public.sync_runs.kind is 'geeknews | trend | showcase — 수집 파이프라인 종류';
