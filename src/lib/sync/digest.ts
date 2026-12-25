@@ -20,7 +20,7 @@ import type { TrendPreview } from "./trend";
  * GitHub 한글 정리 — 모아 둔 저장소를 LLM 이 한국어 글로 쓴다.
  *
  *   1. digest_queue 에서 정리할 저장소와 재료(설명 · README 앞부분)를 읽는다.
- *   2. 저장소 하나당 LLM 을 한 번 부른다. 한 글자 때문에 다섯 건을 함께 잃은 적이 있고,
+ *   2. 글은 저장소 하나씩 따로 쓴다. 한 글자 때문에 다섯 건을 함께 잃은 적이 있고,
  *      README 끼리 섞이지도 않는다. 하루 평균 5건이라 묶어서 아낄 것도 없다.
  *   3. Gemini 가 쓴 글은 한 번 더 불러 README 와 대조하고 틀린 곳만 고친다. 검토하지 못한
  *      글은 저장하지 않고 대기 목록에 둔다.
@@ -261,11 +261,10 @@ async function reviewDraft(llm: LlmProvider, repo: QueueItem, draft: DigestDraft
   // 줄 번호는 빼라고 해도 붙여 올 때가 있다.
   const text = (v: unknown) =>
     typeof v === "string" ? v.replaceAll("\0", "").trim().replace(/^\[\d+\]\s*/, "") : "";
-  const fixes = res.fixes.map((f) => ({
-    wrong: text(f?.wrong),
-    why: text(f?.why),
-    fixed: text(f?.fixed),
-  }));
+  const fixes = res.fixes
+    // fixed 가 빠진 것을 빈 문자열로 읽으면 멀쩡한 말을 지운다.
+    .filter((f) => typeof f?.wrong === "string" && typeof f.fixed === "string")
+    .map((f) => ({ wrong: text(f.wrong), why: text(f.why), fixed: text(f.fixed) }));
   return applyFixes(draft, fixes, repo.material);
 }
 
