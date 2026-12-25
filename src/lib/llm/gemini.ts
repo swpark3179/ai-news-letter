@@ -41,6 +41,7 @@ export class GeminiProvider implements LlmProvider {
     user: string;
     schema: JsonSchema;
     maxOutputTokens?: number;
+    thinkHard?: boolean;
   }): Promise<T> {
     const res = await this.limiter.run(async () => {
       try {
@@ -57,7 +58,7 @@ export class GeminiProvider implements LlmProvider {
             maxOutputTokens: args.maxOutputTokens ?? 16384,
             // Lite 의 기본값은 minimal 이다. 지킬 규칙이 길어서 한 단계 올려 둔다.
             // temperature 는 보내지 않는다. 3.x 는 무시하고 그다음 세대는 400 을 낸다.
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+            thinkingConfig: { thinkingLevel: args.thinkHard ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM },
           },
         });
       } catch (e) {

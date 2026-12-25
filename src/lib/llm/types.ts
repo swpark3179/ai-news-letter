@@ -28,6 +28,8 @@ export interface LlmProvider {
     schema: JsonSchema;
     /** 응답 최대 토큰 (기본값은 구현체가 정함) */
     maxOutputTokens?: number;
+    /** 더 오래 생각하게 한다. Gemini 만 따른다. */
+    thinkHard?: boolean;
   }): Promise<T>;
 }
 

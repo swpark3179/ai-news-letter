@@ -251,6 +251,9 @@ async function reviewDraft(llm: LlmProvider, repo: QueueItem, draft: DigestDraft
       body: draft.body.map((b) => b.t ?? ""),
     }),
     schema: REVIEW_SCHEMA,
+    // 줄마다 근거를 옮겨 적고 생각도 길게 하므로 상한을 넉넉히 둔다. 잘리면 글을 버린다.
+    maxOutputTokens: 32768,
+    thinkHard: true,
   });
 
   if (!Array.isArray(res?.fixes)) throw new DraftRejected("검토 결과를 읽을 수 없습니다");

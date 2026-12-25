@@ -26,6 +26,9 @@ export interface ReviewedDraft {
 /** 이보다 짧으면 다른 낱말 속까지 바꾼다. */
 const WRONG_MIN_CHARS = 2;
 
+/** 도입 문단과 소제목 · 문단 한 묶음. 이보다 적게 남으면 지우지 않는다. */
+const BODY_MIN_BLOCKS = 3;
+
 export function applyFixes(draft: DigestDraft, fixes: DraftFix[], material: string): ReviewedDraft {
   let texts = [draft.title, draft.deck, ...draft.body.map((b) => b.t ?? "")];
   const known = numbersIn([material, ...texts].join("\n"));
@@ -38,8 +41,8 @@ export function applyFixes(draft: DigestDraft, fixes: DraftFix[], material: stri
       fix.wrong.length < WRONG_MIN_CHARS ? "너무 짧다"
       : fix.wrong === fix.fixed ? "바뀐 것이 없다"
       : !texts.some((t) => t.includes(fix.wrong)) ? "초안에 없는 말이다"
-      // 문단이 통째로 사라지면 소제목만 남는다.
-      : next.some((t, i) => !t && texts[i]) ? "지우면 자리가 빈다"
+      : !next[0] || !next[1] ? "제목이나 요약이 빈다"
+      : withBody(draft, next).length < Math.min(BODY_MIN_BLOCKS, withBody(draft, texts).length) ? "남는 글이 너무 적다"
       : [...numbersIn(fix.fixed)].some((n) => !known.has(n)) ? "README 에 없는 숫자다"
       : null;
     if (reason) {
@@ -50,17 +53,22 @@ export function applyFixes(draft: DigestDraft, fixes: DraftFix[], material: stri
     applied.push(fix);
   }
 
-  const [title, deck, ...body] = texts;
   return {
     draft: {
       ...draft,
-      title: title.replace(/\s+/g, " "),
-      deck: deck.replace(/\s+/g, " "),
-      body: normalizeDraftBody(draft.body.map((b, i) => ({ ...b, t: body[i] }))),
+      title: texts[0].replace(/\s+/g, " "),
+      deck: texts[1].replace(/\s+/g, " "),
+      body: withBody(draft, texts),
     },
     applied,
     ignored,
   };
+}
+
+/** 고친 글로 본문을 다시 만든다. 문단이 통째로 비면 남은 소제목도 뺀다. */
+function withBody(draft: DigestDraft, texts: string[]): Block[] {
+  const body = normalizeDraftBody(draft.body.map((b, i) => ({ ...b, t: texts[i + 2] })));
+  return body.filter((b, i) => b.type !== "head" || (body[i + 1] && body[i + 1].type !== "head"));
 }
 
 /** 문장을 지운 자리에 남는 겹친 칸을 정리한다. 줄바꿈은 목록의 구분자라 건드리지 않는다. */
