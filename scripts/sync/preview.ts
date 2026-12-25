@@ -1,3 +1,4 @@
+import { fixLine } from "@/lib/sync/digest";
 import type { TrendPreview } from "@/lib/sync/trend";
 
 /**
@@ -22,6 +23,7 @@ export function previewMarkdown(
       else out.push("", b.t);
     }
     if (p.tags.length > 0) out.push("", `\`${p.tags.join("` `")}\``);
+    if (p.fixes?.length) out.push("", "*검토에서 고친 것*", ...p.fixes.map((f) => `- ${fixLine(f)}`));
   });
   return out.join("\n");
 }

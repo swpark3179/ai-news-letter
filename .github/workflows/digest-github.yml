@@ -1,7 +1,8 @@
 name: GitHub 한글 정리
 
 # sync-github.yml 이 모아 둔 저장소를 AI 가 한국어 글로 정리한다. 저장소 하나당 한 번씩
-# 부르고, 못 쓴 것은 대기 목록(digest_queue)에 남아 다음 날 이어진다.
+# 부르고, Gemini 가 쓴 글은 한 번 더 불러 README 와 대조해 틀린 곳을 고친다. 못 썼거나
+# 검토하지 못한 것은 대기 목록(digest_queue)에 남아 다음 날 이어진다.
 #
 # 언제 도나 — Supabase pg_cron 이 07:40 KST 에 workflow_dispatch 로 깨운다
 # (supabase/migrations/0024_github_dispatch.sql). 07:10 수집이 README 를 받은 뒤다. 새

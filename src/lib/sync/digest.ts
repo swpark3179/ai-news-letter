@@ -2,22 +2,29 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeDraftBody } from "@/lib/blocks";
 import {
   LlmError,
+  REVIEW_SCHEMA,
+  REVIEW_SYSTEM_PROMPT,
   TREND_BATCH_SCHEMA,
   TREND_SYSTEM_PROMPT,
+  buildReviewPrompt,
   buildTrendUserPrompt,
+  type DraftFix,
   type LlmProvider,
   type TrendDraftBatch,
 } from "@/lib/llm";
-import type { Block, DigestQueueRow, DigestSaveResult } from "@/types/db";
+import type { DigestQueueRow, DigestSaveResult } from "@/types/db";
+import { applyFixes, type DigestDraft } from "./digest-review";
 import type { TrendPreview } from "./trend";
 
 /**
  * GitHub 한글 정리 — 모아 둔 저장소를 LLM 이 한국어 글로 쓴다.
  *
  *   1. digest_queue 에서 정리할 저장소와 재료(설명 · README 앞부분)를 읽는다.
- *   2. 저장소 하나당 LLM 을 한 번 부른다. 한 글자 때문에 다섯 건을 함께 잃은 적이 있고,
+ *   2. 글은 저장소 하나씩 따로 쓴다. 한 글자 때문에 다섯 건을 함께 잃은 적이 있고,
  *      README 끼리 섞이지도 않는다. 하루 평균 5건이라 묶어서 아낄 것도 없다.
- *   3. RPC digest_save 로 저장한다. Claude Code 스킬도 같은 함수로 저장하고, 먼저 쓴 글이
+ *   3. Gemini 가 쓴 글은 한 번 더 불러 README 와 대조하고 틀린 곳만 고친다. 검토하지 못한
+ *      글은 저장하지 않고 대기 목록에 둔다.
+ *   4. RPC digest_save 로 저장한다. Claude Code 스킬도 같은 함수로 저장하고, 먼저 쓴 글이
  *      남는다.
  *
  * sync_runs 에는 쓰지 않는다. 하루 빠져도 대기 목록에 남아 다음 날 이어지므로 워치독이 볼
@@ -59,13 +66,6 @@ type QueueItem = Pick<
   | "digest_deck"
   | "material"
 >;
-
-interface Draft {
-  title: string;
-  deck: string;
-  body: Block[];
-  tags: string[];
-}
 
 /** 그 초안만의 문제다. 다음 저장소로 넘어간다. */
 class DraftRejected extends Error {}
@@ -154,7 +154,12 @@ export async function writeDigests(
   for (const [i, repo] of queue.entries()) {
     const at = `[${i + 1}/${queue.length}] ${repo.full_name}`;
     try {
-      const draft = await writeDraft(llm, repo);
+      const written = await writeDraft(llm, repo);
+      // OpenAI 는 부를 때마다 돈이 들어 검토하지 않는다. 손으로 돌릴 때만 쓴다.
+      const { draft, applied, ignored } =
+        llm.name === "gemini"
+          ? await reviewDraft(llm, repo, written)
+          : { draft: written, applied: [], ignored: [] };
       serverDown = 0;
 
       if (opts.preview) {
@@ -163,9 +168,11 @@ export async function writeDigests(
           source: "github",
           sourceLabel: `README ${repo.readme_chars.toLocaleString()}자`,
           ...draft,
+          fixes: applied,
           previous: repo.digest_title ? { title: repo.digest_title, deck: repo.digest_deck } : null,
         });
         console.log(`${at} — ${draft.title}`);
+        logReview(applied, ignored);
         continue;
       }
 
@@ -173,6 +180,7 @@ export async function writeDigests(
       if (saved.saved) {
         result.saved.push({ url: repo.url, title: draft.title });
         console.log(`${at} — ${draft.title}`);
+        logReview(applied, ignored);
       } else {
         result.exists.push(repo.url);
         console.log(`${at} — 그사이 ${saved.provider} 가 먼저 썼습니다. 그 글을 둡니다`);
@@ -212,7 +220,7 @@ function shouldStop(e: unknown): boolean {
   return !(e instanceof DraftRejected);
 }
 
-async function writeDraft(llm: LlmProvider, repo: QueueItem): Promise<Draft> {
+async function writeDraft(llm: LlmProvider, repo: QueueItem): Promise<DigestDraft> {
   const res = await llm.generateJson<TrendDraftBatch>({
     system: TREND_SYSTEM_PROMPT,
     user: buildTrendUserPrompt([
@@ -223,7 +231,7 @@ async function writeDraft(llm: LlmProvider, repo: QueueItem): Promise<Draft> {
 
   // Gemini 는 스키마를 어길 때가 있다. 무엇이 와도 여기서 모양을 맞춘다.
   const raw = res?.articles?.[0];
-  const draft: Draft = {
+  const draft: DigestDraft = {
     title: cleanLine(raw?.title),
     deck: cleanLine(raw?.deck),
     body: normalizeDraftBody(raw?.body),
@@ -231,6 +239,43 @@ async function writeDraft(llm: LlmProvider, repo: QueueItem): Promise<Draft> {
   };
   if (!draft.title || draft.body.length === 0) throw new DraftRejected("글이 비어 있습니다");
   return draft;
+}
+
+async function reviewDraft(llm: LlmProvider, repo: QueueItem, draft: DigestDraft) {
+  const res = await llm.generateJson<{ fixes: DraftFix[] }>({
+    system: REVIEW_SYSTEM_PROMPT,
+    user: buildReviewPrompt({
+      context: repo.material,
+      title: draft.title,
+      deck: draft.deck,
+      body: draft.body,
+    }),
+    schema: REVIEW_SCHEMA,
+    // 줄마다 근거를 옮겨 적고 생각도 길게 하므로 상한을 넉넉히 둔다. 잘리면 글을 버린다.
+    maxOutputTokens: 32768,
+    thinkHard: true,
+  });
+
+  if (!Array.isArray(res?.fixes)) throw new DraftRejected("검토 결과를 읽을 수 없습니다");
+  // 목록 항목을 잇는 줄바꿈이 wrong 에 들어올 수 있어 cleanLine 을 쓰지 않는다.
+  // 줄 번호는 빼라고 해도 붙여 올 때가 있다.
+  const text = (v: unknown) =>
+    typeof v === "string" ? v.replaceAll("\0", "").trim().replace(/^\[\d+\]\s*/, "") : "";
+  const fixes = res.fixes
+    // fixed 가 빠진 것을 빈 문자열로 읽으면 멀쩡한 말을 지운다.
+    .filter((f) => typeof f?.wrong === "string" && typeof f.fixed === "string")
+    .map((f) => ({ wrong: text(f.wrong), why: text(f.why), fixed: text(f.fixed) }));
+  return applyFixes(draft, fixes, repo.material);
+}
+
+/** 고친 것은 모두 남긴다. 검토가 글을 망치는지는 이 기록으로만 알 수 있다. */
+function logReview(applied: DraftFix[], ignored: { fix: DraftFix; reason: string }[]) {
+  for (const f of applied) console.log(`    고침 ${fixLine(f)}`);
+  for (const { fix, reason } of ignored) console.log(`    안 고침(${reason}) ${fixLine(fix)}`);
+}
+
+export function fixLine(f: DraftFix): string {
+  return cleanLine(`「${f.wrong}」 → ${f.fixed ? `「${f.fixed}」` : "지움"} · ${f.why}`);
 }
 
 /** NUL 을 지우는 이유는 normalizeDraftBody 와 같다 — Postgres 가 받지 않는다. */
@@ -241,7 +286,7 @@ function cleanLine(v: unknown): string {
 async function saveDigest(
   db: SupabaseClient,
   url: string,
-  draft: Draft,
+  draft: DigestDraft,
   llm: LlmProvider,
   overwrite: boolean,
 ): Promise<DigestSaveResult> {
