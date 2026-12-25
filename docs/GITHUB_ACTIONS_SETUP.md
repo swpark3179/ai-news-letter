@@ -1,6 +1,6 @@
 # GitHub Actions 설정 가이드
 
-수집 워크플로 4개, 한글 정리 1개, 백업 1개, 진단 1개를 실제로 돌리기 위한 절차입니다.
+수집 워크플로 3개, 한글 정리 1개, 백업 1개, 진단 1개를 실제로 돌리기 위한 절차입니다.
 
 | 워크플로 | 트리거 | LLM | 하는 일 |
 |---|---|---|---|
@@ -8,7 +8,6 @@
 | `sync-github.yml` | 매일 07:10 · 11:40 KST (pg_cron) + 수동 | **없음** | GitHub Trending 순위 + 저장소 설명 · README |
 | `sync-hada-show.yml` | 매일 07:20 · 11:50 KST (pg_cron) + 수동 | **없음** | news.hada.io/show — 직접 만든 것 소개 + 본문 |
 | `digest-github.yml` | 매일 07:40 KST (pg_cron) + 수동 | Gemini (수동은 OpenAI 도 가능) | 모아 둔 저장소를 한국어 글로 정리. **키가 없으면 아무것도 하지 않고 초록으로 끝남** |
-| `sync-trend-openai.yml` | **멈춤** — 스위치를 켜야 돎 (4절) | OpenAI | HN·arXiv → 한국어 기사 |
 | `sync-watchdog.yml` | GitHub schedule 하루 2회 + 수동 | **없음** | 회차가 빠졌으면 수집 워크플로를 대신 깨우는 백업 |
 | `probe-hada-topic.yml` | **수동만** | **없음** | 상세 페이지 한 장의 본문 추출을 진단 (DB·시크릿 불필요) |
 
@@ -68,7 +67,7 @@ git push -u origin main
 | `SUPABASE_URL` | ✅ | `https://<ref>.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Supabase Project Settings → API 의 `service_role` 키. 표에 쓰는 것은 수집기뿐이라 **이 키는 여기에만** 둡니다 (Vercel · 앱에는 anon 키) |
 | `GEMINI_API_KEY` | 한글 정리를 자동으로 돌릴 때 | 아래 [Gemini 키 만들기](#gemini-키-만들기) |
-| `OPENAI_API_KEY` | HN/arXiv 를 다시 켜거나 `digest-github` 을 `provider: openai` 로 돌릴 때 | https://platform.openai.com/api-keys |
+| `OPENAI_API_KEY` | `digest-github` 을 손으로 `provider: openai` 로 돌릴 때 | https://platform.openai.com/api-keys |
 
 CLI 로:
 
@@ -153,7 +152,8 @@ GitHub 의 `schedule` 은 큐 사정에 따라 밀립니다. 2026-09-25 ~ 10-04 
 
 `workflow_dispatch` 는 그 큐를 타지 않고 바로 돕니다. 그래서 시계를 Supabase 의
 `pg_cron` 에 두고, 정해진 시각에 GitHub API 로 "지금 돌려라" 만 보냅니다
-(`supabase/migrations/0022_sync_dispatch.sql` · `0024_github_dispatch.sql`).
+(`supabase/migrations/0022_sync_dispatch.sql` · `0024_github_dispatch.sql` ·
+`0025_remove_trend_dispatch.sql`).
 
 | cron 잡 | KST | 워크플로 |
 |---|---|---|
@@ -161,26 +161,10 @@ GitHub 의 `schedule` 은 큐 사정에 따라 밀립니다. 2026-09-25 ~ 10-04 
 | `sync-github-0710` · `sync-github-1140` | 07:10 · 11:40 | `sync-github.yml` |
 | `sync-showcase-0720` · `sync-showcase-1150` | 07:20 · 11:50 | `sync-hada-show.yml` |
 | `sync-digest-0740` | 07:40 | `digest-github.yml` |
-| `sync-trend-0710` · `sync-trend-1140` | 07:10 · 11:40 | `sync-trend-openai.yml` — 스위치가 꺼져 있으면 **아무것도 보내지 않음** |
 
 점심 회차는 12시 전에 끝나도록 11:30 에 시작합니다. 같은 URL 은 다시 저장되지 않으므로
 (`ignoreDuplicates`) 아침 이후 새로 올라온 것만 그날 지면에 더해집니다. 한글 정리는 하루
 한 번입니다 — 새 저장소가 하루 평균 5개라 10건이면 밀리지 않습니다.
-
-### HN · arXiv 되살리기
-
-거의 읽지 않는 글에 비용의 대부분이 들어 수집을 멈췄습니다. 잡은 그대로 두고 DB 의 값
-하나로 켜고 끕니다. pg_cron 과 워치독이 같은 값을 읽습니다.
-
-```sql
--- 켜기 (하나만 켜려면 '["hn"]')
-update public.app_settings set value = '["hn","arxiv"]' where key = 'trend_sources';
--- 끄기
-update public.app_settings set value = '[]' where key = 'trend_sources';
-```
-
-`OPENAI_API_KEY` 가 있어야 하고, 켠 다음 회차부터 비용이 듭니다. 웹 · 앱의 메뉴는 이것만으로
-돌아오지 않습니다.
 
 ### 켜는 순서
 
@@ -204,12 +188,15 @@ update public.app_settings set value = '[]' where key = 'trend_sources';
      (select id from vault.secrets where name = 'github_dispatch_token'),
      '<새 PAT>');
    ```
-3. **0022 · 0024 적용** — `supabase/migrations/` 의 두 파일을 SQL Editor 에서 번호순으로
-   Run. pg_cron · pg_net 확장을 켜고 잡 9개를 등록합니다. 여러 번 돌려도 같은 상태가 됩니다.
+3. **0022 · 0024 · 0025 적용** — `supabase/migrations/` 의 세 파일을 SQL Editor 에서 번호순으로
+   Run. pg_cron · pg_net 확장을 켜고 잡을 등록합니다. 다 돌리면 위 표의 7개가 남습니다.
    비밀값을 넣기 전에 돌려도 됩니다 — 그동안은 잡이 경고만 남기고 아무것도 보내지 않습니다.
    - 0024 는 0023 을 적용하고 `sync-github.yml` · `digest-github.yml` 이 **main 에 올라간
      뒤에** 돌립니다. 먼저 돌리면 GitHub 이 422 를 돌려줍니다.
-   - 0022 만 따로 다시 돌렸다면 0024 도 다시 돌리세요. 0022 의 함수는 새 워크플로를 모릅니다.
+   - 0022 를 다시 돌렸다면 0024 · 0025 도 순서대로 다시 돌리세요. 0022 의 함수는 새 워크플로를
+     모르고, 0025 가 지운 HN/arXiv 잡도 되살립니다.
+   - 0025 까지 돌린 뒤에 0024 만 다시 돌리면 잡 9개를 찾다가 오류로 끝나고 되돌아갑니다.
+     바뀌는 것은 없습니다.
 4. **확인** — 한 번 손으로 깨워 봅니다.
 
    ```sql
@@ -227,8 +214,7 @@ pg_cron 의 호출이 끊기면(토큰 만료, 비밀값 누락, Supabase 장애
 성공 기록이 없는 수집만 `gh workflow run` 으로 깨웁니다. dry-run · preview 는
 `sync_runs` 에 쓰지 않으므로 "돌았다" 로 잘못 세지 않습니다.
 
-- 긱뉴스 · GitHub · 쇼케이스는 항상 봅니다. HN/arXiv 는 위의 스위치가 켜져 있을 때만
-  보고, 스위치를 읽지 못하면 꺼진 것으로 칩니다 (돈이 드는 일이라서).
+- 긱뉴스 · GitHub · 쇼케이스를 봅니다.
 - 점심 회차는 03:10 UTC(12:10 KST)부터 따집니다. 그 전에 돌면 아직 차례가 안 온 수집을
   빠진 것으로 보고 같은 사이트를 두 번 긁게 됩니다.
 - 한글 정리(`digest-github.yml`)는 보지 않습니다. 하루 빠져도 대기 목록에 남아 다음 날
@@ -282,8 +268,7 @@ Google AI Studio **무료 티어는 입력과 출력이 Google 제품 개선에 
 사용자 정보도, 키도, 다른 카테고리의 글도 보내지 않습니다. 그래도 피하고 싶다면 결제 수단을
 등록해 유료로 바꾸거나(제품 개선에 쓰지 않음), 시크릿을 지우고 스킬만 쓰면 됩니다.
 
-HN/arXiv 를 다시 켜면 `sync-trend-openai.yml` 이 스레드 제목 · 공개 댓글 · 논문 초록을
-OpenAI 로 보냅니다.
+손으로 `provider: openai` 를 골라 돌리면 같은 내용이 Google 대신 OpenAI 로 갑니다.
 
 ---
 
@@ -369,7 +354,7 @@ LLM 키가 없으면 `npm run digest` 줄은 빼세요. 워크플로와 달리 �
 | Gemini 가 `404` · `400` 을 돌려준다 | 모델 이름이 없어졌거나 틀렸습니다. Variables 의 `GEMINI_MODEL` 을 지워 기본값으로 돌리세요 (2절) |
 | GitHub 순위가 어제와 똑같다 | VERIFY ㉖ 에 오늘 줄이 있으면 GitHub 의 트렌딩 페이지가 멈춘 것입니다 (5절). 없으면 `GitHub 트렌딩 동기화` 의 로그를 보세요 |
 | 한글 정리 대기가 줄지 않는다 | VERIFY ㉘ 로 건수와 마지막 정리 시각을 보고, `GitHub 한글 정리` 를 손으로 돌리거나 스킬을 부르세요 |
-| `HTTP 429 — http://export.arxiv.org/api/query…` | (HN/arXiv 를 켰을 때) arXiv 는 IP 단위로 요청량을 잽니다(러너 IP 는 공유). `Retry-After` 재시도 → `rss.arxiv.org` RSS 대체 → 그래도 안 되면 arXiv 만 빼고 진행합니다. 로그에 `수집하지 못한 출처: arxiv` 경고가 뜨면 그 날치 논문만 빠진 것이라 다음 실행에서 따라잡습니다. 차단이 계속되면 `ARXIV_USER_AGENT` 에 연락처를 넣어 두세요 |
+| `HTTP 429 — http://export.arxiv.org/api/query…` | (`npm run sync:trend` 를 직접 돌릴 때) arXiv 는 IP 단위로 요청량을 잽니다. `Retry-After` 재시도 → `rss.arxiv.org` RSS 대체 → 그래도 안 되면 arXiv 만 빼고 진행합니다. 로그에 `수집하지 못한 출처: arxiv` 경고가 뜨면 그 날치 논문만 빠진 것이라 다음 실행에서 따라잡습니다. 차단이 계속되면 `ARXIV_USER_AGENT` 에 연락처를 넣어 두세요 |
 | 수집은 되는데 저장이 0건 | 이미 있는 URL 입니다. `sync_runs.skipped_count` 를 확인하세요 (정상 동작) |
 | 07:00 · 11:30 에 Actions 실행이 생기지 않는다 | VERIFY ㉔ 의 `status_code` 를 보세요. 401 은 PAT 만료 · 오타, 403 은 권한(Actions: Read and write) 부족, 404 는 `github_dispatch_repo` 오타, 422 는 main 에 워크플로가 없는 것. 응답이 아예 없으면 ㉒ ㉓ 으로 잡이 등록 · 실행됐는지 봅니다 |
 | 정시 실행이 안 됐는데 워치독도 안 돈다 | 워치독은 GitHub schedule 이라 2~4시간 늦습니다. 60일 무커밋으로 꺼졌으면 Actions 탭 배너에서 다시 켜세요 (5절) |

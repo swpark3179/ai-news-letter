@@ -22,7 +22,7 @@ anon 키로 직접 읽습니다 (`supabase/migrations/0013` · `0016` · `0017` 
 | 긱뉴스 | news.hada.io | 자동 수집 — **LLM 미사용**, 제목·요약·본문을 원문 그대로 |
 | 쇼케이스 | news.hada.io/show (직접 만든 것 소개) | 같음 |
 | GitHub | GitHub Trending | 자동 수집 — **LLM 미사용**, 순위 · 설명 · README 를 원문 그대로. 한국어 글은 나중에 덧붙임 |
-| Hacker News | Hacker News | **수집 멈춤** (LLM 기사). 켜는 법은 [GITHUB_ACTIONS_SETUP 4절](docs/GITHUB_ACTIONS_SETUP.md#hn--arxiv-되살리기) |
+| Hacker News | Hacker News | **수집하지 않음** — 예전에 모은 글만 남아 있음 |
 | arXiv | arXiv | 같음 |
 
 웹과 앱은 같은 뷰(`mobile_feed` · `mobile_stream` · `mobile_github_board` ·
@@ -78,7 +78,7 @@ src/
     sync/              수집 파이프라인 (sources/ 아래에 출처별 어댑터)
     supabase/          read.ts(웹 · anon 키) · admin-client.ts(수집 스크립트 · service_role)
 scripts/sync/          CLI 진입점 (tsx)
-supabase/migrations/   스키마 SQL 24개 (0020 이후 안 쓰는 표는 graveyard 스키마에 · 0022 · 0024 정시 실행 cron)
+supabase/migrations/   스키마 SQL 25개 (0020 이후 안 쓰는 표는 graveyard 스키마에 · 0022 · 0024 · 0025 정시 실행 cron)
 .github/workflows/     수집 4개 + 한글 정리 1개 + 백업(워치독) 1개 + 진단 1개
 .claude/skills/        /github-digest — Claude Code 에서 한글 정리를 시키는 스킬
 ```
@@ -215,7 +215,7 @@ npm run digest -- --url=owner/name --redo        # 이미 있는 글을 다시 �
 키를 만드는 순서와 스킬 사용법은
 [docs/GITHUB_ACTIONS_SETUP.md](docs/GITHUB_ACTIONS_SETUP.md) 2절 · 6절에 있습니다.
 
-### 트렌드 브리핑 — HN · arXiv (LLM 사용, 지금은 멈춤)
+### 트렌드 브리핑 — HN · arXiv (LLM 사용, 직접 돌릴 때만)
 
 | 출처 | 기본 수집 | 방법 | PK |
 |---|:---:|---|---|
@@ -228,8 +228,8 @@ npm run digest -- --url=owner/name --redo        # 이미 있는 글을 다시 �
 
 **출처 하나가 죽어도 실행은 계속됩니다.** 수집에 실패한 출처는 `sync_runs.logs` 에
 남기고 나머지 출처로 기사를 만듭니다. 요청한 출처가 전부 실패했을 때만 실행이
-실패합니다. arXiv API(`export.arxiv.org`)는 IP 단위로 요청량을 재는데 GitHub
-Actions 러너는 IP 대역을 공유해서 첫 요청부터 429 가 오기도 합니다. 그래서
+실패합니다. arXiv API(`export.arxiv.org`)는 IP 단위로 요청량을 재서, 여럿이 함께 쓰는
+IP 에서는 첫 요청부터 429 가 오기도 합니다. 그래서
 `Retry-After` 를 따르는 재시도 → `rss.arxiv.org` 공지 RSS 대체 수집 → 그래도 안
 되면 arXiv 만 건너뛰기 순으로 물러납니다.
 
@@ -255,11 +255,10 @@ npm run sync:trend -- --provider=openai
 npm run sync:trend -- --only=arxiv
 ```
 
-거의 읽지 않는 글에 비용의 대부분이 들어 정기 실행을 멈췄습니다. 되살리려면 DB 의
-`app_settings.trend_sources` 를 채웁니다
-([4절](docs/GITHUB_ACTIONS_SETUP.md#hn--arxiv-되살리기)).
+거의 읽지 않는 글에 비용의 대부분이 들어 자동 수집을 없앴습니다. 깨우던 예약은 `0025` 가
+지웠고 워크플로도 저장소에 없습니다. 위 명령을 직접 돌릴 때만 글이 생깁니다.
 
-수집과 정리의 시각은 GitHub schedule 이 아니라 Supabase pg_cron 이 쥡니다 (0022 · 0024).
+수집과 정리의 시각은 GitHub schedule 이 아니라 Supabase pg_cron 이 쥡니다 (0022 · 0024 · 0025).
 
 ---
 
@@ -304,5 +303,5 @@ npm run sync:geeknews
 npm run sync:showcase
 npm run sync:github    # GitHub 순위 · README (LLM 없음)
 npm run digest         # GitHub 한글 정리 (LLM)
-npm run sync:trend     # HN · arXiv 기사 (LLM, 정기 실행은 멈춤)
+npm run sync:trend     # HN · arXiv 기사 (LLM, 자동 실행 없음)
 ```

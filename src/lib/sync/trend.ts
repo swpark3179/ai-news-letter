@@ -19,8 +19,8 @@ import { fetchStoryContext, fetchTopStories } from "./sources/hackernews";
 /**
  * 트렌드 브리핑 동기화 — Hacker News · arXiv 를 LLM 기사로 만든다.
  *
- * 지금은 정기 실행하지 않는다. app_settings.trend_sources 를 채우면 되살아난다
- * (supabase/migrations/0024). GitHub 은 여기서 다루지 않는다 — 순위와 README 는
+ * 자동으로는 돌지 않는다. npm run sync:trend 를 직접 부를 때만 쓴다 (깨우던 예약과
+ * 워크플로는 0025 에서 없앴다). GitHub 은 여기서 다루지 않는다 — 순위와 README 는
  * sync/github.ts 가 AI 없이 모으고, 한글 정리는 별도 단계가 덧붙인다.
  *
  *   1. HN · arXiv 에서 후보 수집

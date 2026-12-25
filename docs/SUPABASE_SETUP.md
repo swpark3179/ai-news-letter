@@ -40,7 +40,7 @@ AI 뉴스레터가 쓰는 표 · 뷰 · 권한의 **참고 문서**입니다. �
 | `github_repos` | `url` (저장소 URL) | 트렌딩에 오른 저장소의 설명 · 토픽 · README. 원문 그대로 (`0023`) |
 | `github_trending` | (`period`, `snapshot_date`, `rank`) | 날짜별 순위표 — daily · weekly · monthly (`0023`) |
 | `trend_items` | `source_url` (원본 URL) | AI 가 쓴 한국어 글. 새로 쌓이는 것은 GitHub 뿐이고, 예전 HN · arXiv 글이 남아 있다 |
-| `app_settings` | `key` | `issue_no`(`mobile_issue` 가 발행 호수를 계산하는 기준) · `trend_sources`(HN/arXiv 수집 스위치, `0024`) |
+| `app_settings` | `key` | `issue_no`(`mobile_issue` 가 발행 호수를 계산하는 기준) |
 | `sync_runs` | `id` | 수집 실행 기록 (건수 · 로그 · 오류) |
 
 운영 DB 에는 이 밖에 쓰지 않는 수집기(collector)의 표와 열이 남아 있습니다 —
