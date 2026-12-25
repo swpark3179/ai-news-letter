@@ -4,7 +4,7 @@ description: 수집해 둔 GitHub 트렌딩 저장소를 한국어 글로 정리
 argument-hint: "[건수 | 저장소 URL] [redo]"
 hooks:
   PreToolUse:
-    - matcher: "^mcp__.*__(execute_sql|apply_migration|run_notebook)$"
+    - matcher: "^mcp__.*__(execute_sql|apply_migration|run_notebook|create_notebook|deploy_edge_function|create_edge_function_secret|merge_branch|reset_branch|rebase_branch|delete_branch|pause_project|restore_project)$"
       hooks:
         - type: command
           command: node

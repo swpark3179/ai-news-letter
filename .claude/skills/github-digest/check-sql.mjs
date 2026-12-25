@@ -5,8 +5,13 @@
 // 승인 창만으로는 모자라다. auto 모드에서는 창이 뜨지 않는다.
 //
 // 막는 방법은 exit 2 다. stderr 의 이유가 Claude 에게 전달된다. SKILL.md 의 onFailure: block
-// 때문에 이 파일이 없거나 죽어도 막힌다. 두 저장소(웹 · 앱)의 사본은 똑같아야 한다.
-import { readFileSync } from "node:fs";
+// 때문에 이 파일이 없거나 죽어도 막힌다.
+//
+// 두 곳에서 부른다. SKILL.md 의 훅은 스킬을 부른 그 대화에만 붙어, 대화를 이어받거나
+// 하위 에이전트에 일을 넘기면 사라진다. README 는 대화에 남아 있는데 검사만 없어지는
+// 셈이라, .claude/settings.json 이 `--if-called` 로 한 번 더 부른다. 그때는 대화 기록에
+// 이 스킬을 부른 자국이 있을 때만 검사한다. 두 저장소(웹 · 앱)의 사본은 똑같아야 한다.
+import { existsSync, readFileSync } from "node:fs";
 
 const REPO = "https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+";
 const WAITING = "pending";
@@ -54,9 +59,42 @@ function problem(sql) {
   return null;
 }
 
+/** 이 스킬을 부른 줄인가. 스킬 이름이 글에 나오기만 한 줄은 아니다. */
+function isCall({ type, message }) {
+  const content = message?.content;
+  const blocks = typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
+  if (type === "assistant") {
+    return blocks.some((b) => b.type === "tool_use" && b.name === "Skill" && /^\/?github-digest$/.test(b.input?.skill));
+  }
+  return (
+    type === "user" &&
+    blocks.some(
+      (b) =>
+        b.type === "text" &&
+        /^(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\/github-digest<\/command-name>/.test(b.text),
+    )
+  );
+}
+
+function wasCalled(transcript) {
+  // 기록이 아직 없으면 부른 적도 없다. 있는데 못 읽는 것은 던져서 막는다.
+  if (!transcript || !existsSync(transcript)) return false;
+  return readFileSync(transcript, "utf8")
+    .split("\n")
+    .some((line) => {
+      if (!line.includes("github-digest")) return false;
+      try {
+        return isCall(JSON.parse(line));
+      } catch {
+        return false; // 아직 다 쓰이지 않은 마지막 줄
+      }
+    });
+}
+
 let reason;
 try {
-  const { tool_name: tool, tool_input: input } = JSON.parse(readFileSync(0, "utf8"));
+  const { tool_name: tool, tool_input: input, transcript_path: transcript } = JSON.parse(readFileSync(0, "utf8"));
+  if (process.argv.includes("--if-called") && !wasCalled(transcript)) process.exit(0);
   reason = /__execute_sql$/.test(tool ?? "") ? problem(input?.query) : "이 도구는 쓰지 않는다";
 } catch (e) {
   reason = `훅 입력을 읽지 못했다 — ${e.message}`;
