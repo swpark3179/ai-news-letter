@@ -94,7 +94,7 @@ export interface TrendDraftBatch {
 /**
  * 두 제공자 모두 이 스키마로 응답을 받는다. OpenAI 는 strict 모드라 스키마를
  * 벗어나지 못하지만, Gemini 는 지키지 않을 때가 있어 저장 직전에 한 번 더
- * 다듬는다 (sync/trend.ts 의 normalizeDraftBody).
+ * 다듬는다 (lib/blocks.ts 의 normalizeDraftBody).
  *
  * body[].type 의 enum 과 위 TrendDraft 의 유니온은 types/db.ts 의 BlockType 에서
  * 파생시키지 않는다. BlockType 에는 작성 화면용 "table" 이 들어 있는데, 이걸

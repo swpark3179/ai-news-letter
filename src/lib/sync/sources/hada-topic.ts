@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
 import type { Cheerio, CheerioAPI } from "cheerio";
-import { htmlToMarkdown, tidyMarkdown } from "../html-markdown";
+import { capMarkdown, htmlToMarkdown } from "../html-markdown";
 import { fetchText } from "../http";
 import { HADA_BASE } from "./geeknews";
 
@@ -36,7 +36,7 @@ import { HADA_BASE } from "./geeknews";
 export const RELATED_MARKER = "함께 보면 좋은 글";
 
 /**
- * 본문 상한. 넘으면 마지막 문단 경계에서 자르고 truncated 로 표시한다.
+ * 본문 상한. 넘으면 마지막 줄 경계에서 자르고 truncated 로 표시한다.
  *
  * 긱뉴스 본문은 보통 1천자 안팎이라 평시에는 걸리지 않는다. 병적으로 긴
  * 페이지 하나가 DB 를 잠식하는 것을 막는 안전판이다 (20,000자 ≈ 60KB).
@@ -210,17 +210,6 @@ function cutAtLooseMarker($: CheerioAPI, root: Cheerio<Element>): boolean {
   return true;
 }
 
-/** 상한을 넘으면 마지막 문단(또는 줄) 경계에서 자른다. */
-function capBody(md: string, maxChars: number): { body: string; truncated: boolean } {
-  if (md.length <= maxChars) return { body: md, truncated: false };
-
-  const head = md.slice(0, maxChars);
-  const cut = Math.max(head.lastIndexOf("\n\n"), head.lastIndexOf("\n"));
-  const body = cut > maxChars * 0.5 ? head.slice(0, cut) : head;
-
-  return { body: tidyMarkdown(body), truncated: true };
-}
-
 export interface ParseTopicOptions {
   maxChars?: number;
   /** 상대 링크를 절대화할 기준. 기본 https://news.hada.io/ */
@@ -248,7 +237,7 @@ export function parseTopicPage(html: string, opts: ParseTopicOptions = {}): Topi
     const md = htmlToMarkdown($, container, baseUrl);
     if (md.length < MIN_BODY_CHARS) continue; // 빈 껍데기가 먼저 잡힌 경우
 
-    const { body, truncated } = capBody(md, maxChars);
+    const { body, truncated } = capMarkdown(md, maxChars);
     return {
       bodyMd: body,
       chars: body.length,

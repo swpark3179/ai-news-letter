@@ -5,8 +5,7 @@ import { fetchText } from "../http";
  * GitHub Trending.
  *
  * 공식 API 가 없어 https://github.com/trending 을 파싱한다.
- * daily / weekly / monthly 를 각각 조회해 합집합으로 모은다 — 같은 저장소가
- * 여러 기간에 걸쳐도 URL 이 PK 라 자연히 중복 제거된다.
+ * daily / weekly / monthly 는 서로 다른 순위표라 합치지 않고 하나씩 돌려준다.
  */
 
 export type TrendingPeriod = "daily" | "weekly" | "monthly";
@@ -14,116 +13,81 @@ export type TrendingPeriod = "daily" | "weekly" | "monthly";
 export const TRENDING_PERIODS: TrendingPeriod[] = ["daily", "weekly", "monthly"];
 
 export interface TrendingRepo {
+  /** 페이지에 놓인 순서. 1부터 센다. */
+  rank: number;
   /** https://github.com/{owner}/{repo} */
   url: string;
   fullName: string;
   description: string | null;
   language: string | null;
-  stars: number;
-  starsInPeriod: number;
-  period: TrendingPeriod;
+  /** 누적 별 수. 못 읽었으면 null — 0 으로 적으면 DB 의 멀쩡한 값을 덮는다. */
+  stars: number | null;
+  /** 기간 동안 받은 별. 못 읽었으면 null — 누적으로 대신하면 "오늘 4만 개" 가 된다. */
+  starsInPeriod: number | null;
 }
 
-function parseNum(s: string | undefined): number {
-  if (!s) return 0;
-  const n = parseInt(s.replace(/[^\d]/g, ""), 10);
-  return Number.isFinite(n) ? n : 0;
+export class EmptyBoardError extends Error {
+  constructor(url: string) {
+    super(
+      `순위표에서 저장소를 하나도 찾지 못했습니다 — ${url}\n` +
+        `마크업(article.Box-row)이 바뀌었거나 요청이 막혔을 수 있습니다.`,
+    );
+    this.name = "EmptyBoardError";
+  }
 }
 
-export function parseTrendingHtml(html: string, period: TrendingPeriod): TrendingRepo[] {
+function parseNum(s: string): number | null {
+  const digits = s.replace(/[^\d]/g, "");
+  return digits ? Number(digits) : null;
+}
+
+export function parseTrendingHtml(html: string): TrendingRepo[] {
   const $ = cheerio.load(html);
   const out: TrendingRepo[] = [];
 
   $("article.Box-row").each((_, el) => {
     const row = $(el);
 
-    const href = row.find("h2 a").first().attr("href");
-    if (!href) return;
-
-    const fullName = href.replace(/^\//, "").trim();
-    if (!fullName.includes("/")) return;
-
-    const description = row.find("p").first().text().trim() || null;
-    const language =
-      row.find('[itemprop="programmingLanguage"]').first().text().trim() || null;
-
-    const stars = parseNum(row.find('a[href$="/stargazers"]').first().text());
-
-    // "4,812 stars this week" 형태의 우측 텍스트
-    const periodText = row.find("span.d-inline-block.float-sm-right").first().text();
-    const starsInPeriod = parseNum(periodText);
+    // DB 의 github_repos.url 검사와 같은 모양만 받는다. 이상한 주소 하나가 섞이면
+    // 보드 전체의 저장이 거부된다.
+    const href = row.find("h2 a").first().attr("href")?.trim() ?? "";
+    const fullName = /^\/([\w.-]+\/[\w.-]+)$/.exec(href)?.[1];
+    if (!fullName) return;
 
     out.push({
+      rank: out.length + 1,
       url: `https://github.com/${fullName}`,
       fullName,
-      description,
-      language,
-      stars,
-      starsInPeriod: starsInPeriod || stars,
-      period,
+      description: row.find("p").first().text().trim() || null,
+      language: row.find('[itemprop="programmingLanguage"]').first().text().trim() || null,
+      stars: parseNum(row.find('a[href$="/stargazers"]').first().text()),
+      // "4,812 stars this week" 형태의 우측 텍스트
+      starsInPeriod: parseNum(row.find("span.d-inline-block.float-sm-right").first().text()),
     });
   });
 
   return out;
 }
 
-export async function fetchTrending(period: TrendingPeriod): Promise<TrendingRepo[]> {
-  const html = await fetchText(`https://github.com/trending?since=${period}`, {
-    delayMs: 800,
-  });
-  return parseTrendingHtml(html, period);
-}
-
-/** 세 기간을 모두 조회해 URL 기준으로 합친다. 먼저 발견한 기간을 유지한다. */
-export async function fetchAllTrending(
-  onPeriod?: (period: TrendingPeriod, count: number) => void,
-): Promise<TrendingRepo[]> {
-  const merged = new Map<string, TrendingRepo>();
-
-  for (const period of TRENDING_PERIODS) {
-    const repos = await fetchTrending(period);
-    onPeriod?.(period, repos.length);
-    for (const r of repos) {
-      if (!merged.has(r.url)) merged.set(r.url, r);
-    }
-  }
-
-  return [...merged.values()];
-}
-
 /**
- * 기사 작성용 컨텍스트. README 앞부분을 가져온다.
- * 기본 브랜치 이름을 몰라도 되도록 HEAD 를 쓴다. 실패하면 설명만으로 쓴다.
+ * 순위표 하나를 받는다.
  *
- * 본문을 소제목으로 구획해 쓰게 한 뒤로(설치 · 요구 사항을 다루는 "써 보려면" 포함)
- * 4000자로는 재료가 모자라 8000자로 올렸다. 입력 토큰은 배치당 4천 자 × 5건만큼 늘지만 출력 품질 쪽이
- * 남는 거래다.
+ * 0행이면 실패다. "오늘은 순위가 없다" 는 날은 실측에 없었고(217회 최소 8행), 셀렉터가
+ * 깨진 것과 구분되지 않는다. 별 수가 대부분 비어도 같은 이유로 실패다.
  */
-export async function fetchRepoContext(
-  repo: TrendingRepo,
-  maxChars = 8000,
-): Promise<string> {
-  const parts = [
-    `저장소: ${repo.fullName}`,
-    repo.language ? `주 언어: ${repo.language}` : "",
-    `별: 총 ${repo.stars.toLocaleString("en-US")} · ${repo.period} 기준 +${repo.starsInPeriod.toLocaleString("en-US")}`,
-    repo.description ? `설명: ${repo.description}` : "",
-  ].filter(Boolean);
+export async function fetchTrending(period: TrendingPeriod): Promise<TrendingRepo[]> {
+  const url = `https://github.com/trending?since=${period}`;
+  const repos = parseTrendingHtml(await fetchText(url, { delayMs: 800 }));
 
-  for (const name of ["README.md", "readme.md", "README.rst"]) {
-    try {
-      const raw = await fetchText(
-        `https://raw.githubusercontent.com/${repo.fullName}/HEAD/${name}`,
-        { accept: "text/plain", retries: 0, delayMs: 300 },
-      );
-      if (raw.trim()) {
-        parts.push(`README:\n${raw.slice(0, maxChars)}`);
-        break;
-      }
-    } catch {
-      // 다음 후보 파일명으로
-    }
+  if (repos.length === 0) throw new EmptyBoardError(url);
+
+  const blind = repos.filter((r) => r.stars === null).length;
+  if (blind > repos.length / 2) {
+    throw new Error(
+      `${repos.length}행 중 ${blind}행에서 별 수를 읽지 못했습니다 — ${url}\n` +
+        `별 링크(a[href$="/stargazers"])의 마크업이 바뀌었을 수 있습니다.`,
+    );
   }
 
-  return parts.join("\n");
+  return repos;
 }

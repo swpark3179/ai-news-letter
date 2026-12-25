@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { blockHasContent, listItems } from "@/lib/blocks";
+import { normalizeDraftBody } from "@/lib/blocks";
 import { kstDateString } from "@/lib/format";
 import {
   TREND_BATCH_SCHEMA,
@@ -13,16 +13,19 @@ import {
 import type { Block, GeekNewsRow, TrendMetrics, TrendSource } from "@/types/db";
 import { SyncRun } from "./run-log";
 import { fetchRecentPapers, paperContext } from "./sources/arxiv";
-import { fetchAllTrending, fetchRepoContext } from "./sources/github-trending";
 import { fetchStoryContext, fetchTopStories } from "./sources/hackernews";
 
 /**
- * 트렌드 브리핑 동기화.
+ * 트렌드 브리핑 동기화 — Hacker News · arXiv 를 LLM 기사로 만든다.
  *
- *   1. GitHub Trending(daily/weekly/monthly) · HN · arXiv 에서 후보 수집
+ * 지금은 정기 실행하지 않는다. app_settings.trend_sources 를 채우면 되살아난다
+ * (supabase/migrations/0024). GitHub 은 여기서 다루지 않는다 — 순위와 README 는
+ * sync/github.ts 가 AI 없이 모으고, 한글 정리는 별도 단계가 덧붙인다.
+ *
+ *   1. HN · arXiv 에서 후보 수집
  *   2. 이미 DB 에 있는 source_url 제외 → 신규만 남김
  *   3. 남은 신규를 출처별로 번갈아 뽑아 상한(maxNew) 안에 담음
- *   4. 뽑힌 항목의 본문 컨텍스트 수집 (README / 상위 댓글 / 초록)
+ *   4. 뽑힌 항목의 본문 컨텍스트 수집 (상위 댓글 / 초록)
  *   5. LLM 에 5건씩 묶어 보내 한국어 기사 생성 후 on conflict do nothing 으로 저장
  *
  * preview 면 2를 건너뛰고(이미 실린 항목도 다시 써 본다) 5에서 저장하지 않는다.
@@ -39,11 +42,7 @@ const BATCH_SIZE = 5;
  * 뺀다. 같은 글이 긱뉴스 데일리와 트렌드 브리핑에 두 번 실리는 것을 막는 것이
  * 목적이다. 필요하면 --only=geeknews 로 명시해 돌릴 수 있다.
  */
-export const DEFAULT_TREND_SOURCES: readonly TrendSource[] = [
-  "github",
-  "hn",
-  "arxiv",
-] as const;
+export const DEFAULT_TREND_SOURCES: readonly TrendSource[] = ["hn", "arxiv"] as const;
 
 export interface TrendSyncOptions {
   maxNew?: number;
@@ -142,7 +141,7 @@ export async function syncTrend(
     // --- 1. 후보 수집 ------------------------------------------------------
     //
     // 출처 하나가 죽어도 나머지는 살린다. 예전에는 arXiv 가 429 하나만 뱉어도
-    // 이미 모아 둔 GitHub·HN 후보까지 통째로 버리고 실행 전체가 실패했다.
+    // 이미 모아 둔 다른 후보까지 통째로 버리고 실행 전체가 실패했다.
     const candidates: Candidate[] = [];
     const failedSources: TrendSource[] = [];
 
@@ -158,29 +157,6 @@ export async function syncTrend(
         );
       }
     };
-
-    await collect("github", "GitHub Trending", async () => {
-      const repos = await fetchAllTrending((period, count) =>
-        run.log(`GitHub Trending ${period} · ${count}건`),
-      );
-      run.log(`GitHub Trending 합집합 ${repos.length}건 (중복 제거 후)`);
-      for (const r of repos) {
-        candidates.push({
-          sourceUrl: r.url,
-          source: "github",
-          sourceVariant: r.period,
-          rawTitle: r.fullName,
-          rawExcerpt: r.description,
-          metrics: {
-            stars: r.stars,
-            stars_in_period: r.starsInPeriod,
-            language: r.language,
-          },
-          loadContext: () => fetchRepoContext(r),
-          sourceLabel: `GitHub Trending (${r.period})`,
-        });
-      }
-    });
 
     await collect("hn", "Hacker News", async () => {
       const stories = await fetchTopStories({ minScore: hnMinScore, limit: 25 });
@@ -299,10 +275,8 @@ export async function syncTrend(
 
     // 상한 안에서 출처를 골고루 담는다.
     //
-    // 후보는 출처 순서대로 쌓이는데, GitHub Trending 은 daily/weekly/monthly 를
-    // 합쳐 수십 건이 나온다. 앞에서부터 그냥 자르면 상한 30건이 GitHub 으로만
-    // 채워지고 HN·arXiv 는 매일 밀려 한 건도 실리지 않는다. 출처별로 번갈아
-    // 뽑아 상한을 나눠 쓴다.
+    // 후보는 출처 순서대로 쌓인다. 앞에서부터 그냥 자르면 먼저 쌓인 출처가 상한을
+    // 다 쓰고 뒤 출처는 매일 밀린다. 출처별로 번갈아 뽑아 상한을 나눠 쓴다.
     const fresh = takeRoundRobin(unseen, maxNew);
 
     if (fresh.length < unseen.length) {
@@ -498,38 +472,6 @@ export async function syncTrend(
   }
 }
 
-/**
- * LLM 이 낸 본문 블록을 저장할 모양으로 다듬는다.
- *
- * 스키마로 모양을 요구하지만 Gemini 는 어길 때가 있다 — t 를 빼먹거나, 없는 타입
- * ("bullets" 따위)을 만들거나, list 항목에 글머리 기호를 붙인다. 저장 경로는 여기
- * 하나뿐이고 웹 · 앱은 body 를 그대로 읽으므로 여기서 거른다.
- *   - t 가 문자열이 아니면 버린다.
- *   - 모르는 타입은 text 로 바꾼다 (내용은 살린다).
- *   - type · t 말고 다른 속성은 떼어 낸다.
- *   - list 는 listItems 로 정리한 항목을 줄바꿈으로 다시 잇는다. 앱은 이 블록을
- *     줄바꿈 문단으로 보여 주므로 저장값이 깨끗해야 한다.
- *   - 빈 블록은 필터와 같은 기준(blockHasContent)으로 버린다. 예전에는 length 만
- *     봐서, 공백만 든 블록으로 채워진 draft 가 통과해 body: [] 로 발행됐다.
- */
-export function normalizeDraftBody(raw: unknown): Block[] {
-  if (!Array.isArray(raw)) return [];
-  const out: Block[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const { type, t } = item as { type?: unknown; t?: unknown };
-    if (typeof t !== "string") continue;
-
-    const block: Block = {
-      type: type === "head" || type === "quote" || type === "list" ? type : "text",
-      t,
-    };
-    if (block.type === "list") block.t = listItems(block).join("\n");
-    if (blockHasContent(block)) out.push(block);
-  }
-  return out;
-}
-
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -539,7 +481,7 @@ function chunk<T>(arr: T[], size: number): T[][] {
 /**
  * 출처별로 한 건씩 번갈아 뽑아 cap 건까지 채운다.
  *
- * 각 출처 안의 순서(GitHub 은 트렌딩 순위, arXiv 는 최신순)는 그대로 유지되고,
+ * 각 출처 안의 순서(HN 은 점수순, arXiv 는 최신순)는 그대로 유지되고,
  * 어느 출처가 후보를 많이 내도 다른 출처의 자리를 빼앗지 않는다. 어떤 출처가
  * 먼저 바닥나면 남은 자리는 후보가 남은 출처들이 나눠 갖는다.
  */
@@ -569,7 +511,7 @@ function takeRoundRobin(items: Candidate[], cap: number): Candidate[] {
   return picked;
 }
 
-/** 'github 10 · hn 10 · arxiv 10' — 로그용 출처별 건수 */
+/** 'hn 15 · arxiv 15' — 로그용 출처별 건수 */
 function countLabel(items: Candidate[]): string {
   const counts = new Map<TrendSource, number>();
   for (const c of items) counts.set(c.source, (counts.get(c.source) ?? 0) + 1);

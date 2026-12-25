@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { config as loadEnv } from "dotenv";
 import { enableEnvProxy } from "@/lib/proxy";
 
@@ -63,7 +64,8 @@ export function parseArgs(argv: string[] = process.argv.slice(2)): CliArgs {
         args.days = Number(value);
         break;
       case "--url":
-        args.url = value ?? null;
+        // 값을 빠뜨린 --url 을 null 로 두면 진단이 아니라 저장하는 정식 실행이 된다.
+        args.url = value ?? "";
         break;
       case "--source":
         if (value === "geeknews" || value === "showcase") args.source = value;
@@ -99,6 +101,12 @@ export function requireSupabaseEnv(): void {
     );
     process.exit(1);
   }
+}
+
+/** Actions 실행 화면의 Summary 탭에 렌더된 채로 남긴다. 로컬에서는 아무 일도 하지 않는다. */
+export function stepSummary(markdown: string): void {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, `${markdown}\n`);
 }
 
 export function fail(e: unknown): never {

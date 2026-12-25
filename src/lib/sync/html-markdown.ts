@@ -57,6 +57,11 @@ function safeUrl(raw: string | undefined, baseUrl: string): string | null {
   return abs && isHttpUrl(abs) ? abs : null;
 }
 
+/** 가장 긴 백틱 묶음의 길이. 울타리는 이보다 길어야 코드가 중간에 끊기지 않는다. */
+function longestTicks(raw: string): number {
+  return (raw.match(/`+/g) ?? []).reduce((m, s) => Math.max(m, s.length), 0);
+}
+
 /** 자식 노드들을 이어 붙인다. */
 function renderChildren(ctx: Ctx, node: AnyNode, depth: number): string {
   const kids = "children" in node ? (node.children as AnyNode[]) : [];
@@ -183,7 +188,9 @@ function renderNode(ctx: Ctx, node: AnyNode, depth: number): string {
         .find((c) => c.startsWith("language-"))
         ?.slice("language-".length);
       const raw = (code.length > 0 ? code.text() : ctx.$(el).text()).replace(/\n+$/, "");
-      return raw ? `\n\n\`\`\`${lang ?? ""}\n${raw}\n\`\`\`\n\n` : "";
+      // 코드 안에 ``` 줄이 있으면(마크다운을 설명하는 글) 세 개짜리 울타리가 거기서 닫힌다.
+      const fence = "`".repeat(Math.max(3, longestTicks(raw) + 1));
+      return raw ? `\n\n${fence}${lang ?? ""}\n${raw}\n${fence}\n\n` : "";
     }
 
     case "code": {
@@ -191,8 +198,7 @@ function renderNode(ctx: Ctx, node: AnyNode, depth: number): string {
       const raw = ctx.$(el).text();
       if (!raw.trim()) return "";
       // 내용에 백틱이 있으면 울타리를 늘려 깨지지 않게 한다.
-      const longest = (raw.match(/`+/g) ?? []).reduce((m, s) => Math.max(m, s.length), 0);
-      const fence = "`".repeat(longest + 1);
+      const fence = "`".repeat(longestTicks(raw) + 1);
       const padding = raw.startsWith("`") || raw.endsWith("`") ? " " : "";
       return `${fence}${padding}${raw}${padding}${fence}`;
     }
@@ -257,7 +263,7 @@ function renderNode(ctx: Ctx, node: AnyNode, depth: number): string {
 }
 
 /** 빈 줄 3개 이상을 2개로 접고, 줄 끝 공백을 턴다. */
-export function tidyMarkdown(md: string): string {
+function tidyMarkdown(md: string): string {
   return md
     .replace(/[ \t]+$/gm, "")
     // 블록 사이에 낀 텍스트 노드가 줄머리에 공백 하나를 남긴다 (HTML 에서 개행은
@@ -265,6 +271,50 @@ export function tidyMarkdown(md: string): string {
     .replace(/^ (?=\S)/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** 코드 울타리의 시작 · 끝 줄. 앞에는 들여쓰기 · 인용 · 목록 기호가 올 수 있다. */
+const FENCE_LINE = /^((?:[\s>]|[-*+]\s|\d+\.\s)*)(`{3,})(.*)$/;
+
+/** 끝까지 닫히지 않은 코드 울타리가 있으면 그것을 닫는 줄을, 없으면 null 을 준다. */
+function closingFence(md: string): string | null {
+  let open: { prefix: string; ticks: string } | null = null;
+
+  for (const line of md.split("\n")) {
+    const m = FENCE_LINE.exec(line);
+    if (!m) continue;
+    const [, prefix, ticks, rest] = m;
+    if (!open) {
+      if (!rest.includes("`")) open = { prefix, ticks };
+    } else if (ticks.length >= open.ticks.length && !rest.trim()) {
+      open = null;
+    }
+  }
+
+  return open ? open.prefix.replace(/[^\s>]/g, " ") + open.ticks : null;
+}
+
+/**
+ * 상한을 넘으면 마지막 줄 경계에서 자른다.
+ *
+ * 코드 블록 한가운데서 잘렸으면 울타리를 닫는다. 열린 채로 두면 뒤에 붙는 것이 모두
+ * 코드로 읽힌다. 닫는 줄만큼은 상한을 조금 넘을 수 있다.
+ */
+export function capMarkdown(
+  md: string,
+  maxChars: number,
+): { body: string; truncated: boolean } {
+  if (md.length <= maxChars) return { body: md, truncated: false };
+
+  const head = md.slice(0, maxChars);
+  const cut = head.lastIndexOf("\n");
+  // 줄 경계를 못 찾으면 글자 수로 자른다. 이모지 가운데가 잘리면 반쪽을 버린다.
+  const body = tidyMarkdown(
+    cut > maxChars * 0.5 ? head.slice(0, cut) : head.replace(/[\uD800-\uDBFF]$/, ""),
+  );
+  const close = closingFence(body);
+
+  return { body: close ? `${body}\n${close}` : body, truncated: true };
 }
 
 /**
