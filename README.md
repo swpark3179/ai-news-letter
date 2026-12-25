@@ -7,7 +7,7 @@ claude.ai/design 프로젝트 `AI 뉴스레터.dc.html` 의 지면 디자인을 
 
 모바일 앱은 별도 저장소([`ai-news-letter-mobile`](https://github.com/swpark3179/ai-news-letter-mobile),
 Flutter)에 있고, **이 서버의 API 를 쓰지 않습니다** — Supabase 의 모바일 뷰를
-anon 키로 직접 읽습니다 (`supabase/migrations/0013` · `0016` · `0017` · `0019`).
+anon 키로 직접 읽습니다 (`supabase/migrations/0013` · `0016` · `0017` · `0019` · `0023`).
 웹도 같은 키로 같은 뷰를 읽습니다.
 
 ---
@@ -20,8 +20,8 @@ anon 키로 직접 읽습니다 (`supabase/migrations/0013` · `0016` · `0017` 
 |---|---|---|
 | 긱뉴스 | news.hada.io | 자동 수집 — **LLM 미사용**, 제목·요약·본문을 원문 그대로 |
 | 쇼케이스 | news.hada.io/show (직접 만든 것 소개) | 같음 |
-| GitHub | GitHub Trending | 자동 수집 + LLM 이 한국어 기사 작성 |
-| Hacker News | Hacker News | 같음 |
+| GitHub | GitHub Trending | 자동 수집 — **LLM 미사용**, 순위 · 설명 · README 를 원문 그대로. 한국어 글은 나중에 덧붙임 |
+| Hacker News | Hacker News | **수집 멈춤** (LLM 기사). 켜는 법은 [GITHUB_ACTIONS_SETUP 4절](docs/GITHUB_ACTIONS_SETUP.md#hn--arxiv-되살리기) |
 | arXiv | arXiv | 같음 |
 
 웹과 앱은 같은 뷰(`mobile_feed` · `mobile_showcase` · `mobile_trend_detail` ·
@@ -42,7 +42,7 @@ Supabase 테이블을 먼저 만듭니다 → [docs/SUPABASE_SETUP.md](docs/SUPA
 ```bash
 npm run sync:geeknews -- --dry-run   # 파싱만 확인 (DB 미기록)
 npm run sync:geeknews                # 실제 적재
-npm run sync:trend -- --limit=5      # 5건만 기사화해 확인
+npm run sync:github                  # GitHub 순위 · README (LLM 없음)
 npm run dev                          # http://localhost:3000
 ```
 
@@ -76,8 +76,9 @@ src/
     sync/              수집 파이프라인 (sources/ 아래에 출처별 어댑터)
     supabase/          read.ts(웹 · anon 키) · admin-client.ts(수집 스크립트 · service_role)
 scripts/sync/          CLI 진입점 (tsx)
-supabase/migrations/   스키마 SQL 22개 (0020 이후 안 쓰는 표는 graveyard 스키마에 · 0022 정시 실행 cron)
-.github/workflows/     동기화 워크플로 4개 + 백업(워치독) 1개 + 진단 1개
+supabase/migrations/   스키마 SQL 24개 (0020 이후 안 쓰는 표는 graveyard 스키마에 · 0022 · 0024 정시 실행 cron)
+.github/workflows/     수집 4개 + 한글 정리 1개 + 백업(워치독) 1개 + 진단 1개
+.claude/skills/        /github-digest — Claude Code 에서 한글 정리를 시키는 스킬
 ```
 
 **스타일링** — CSS Modules + `src/app/tokens.css`.
@@ -173,11 +174,48 @@ npm run sync:hada-content -- --source=showcase --dry-run
 GitHub Actions 의 **긱뉴스 상세 구조 진단** 워크플로를 dispatch 하면 같은 출력을
 얻습니다. 마크업이 바뀌어 `parse_failed` 가 늘 때도 여기서 다시 실측합니다.
 
-### 트렌드 브리핑 (LLM 사용)
+### GitHub 트렌딩 (LLM 없음)
+
+`https://github.com/trending?since=daily|weekly|monthly` 세 장의 순위를 날짜별로
+`github_trending` 에 쌓고, 저장소의 설명 · 토픽 · README 는 GitHub API 로 받아
+`github_repos` 에 둡니다. PK 는 `https://github.com/{owner}/{repo}` 입니다.
+
+- 하루 두 번 돌고, 같은 날 두 번째 실행은 그날 순위표를 갈아 끼웁니다.
+- README 는 한 실행에 `GITHUB_README_MAX_PER_RUN`(기본 40)건까지 받습니다.
+- 한글 정리가 없어도 앱과 웹에 그대로 실립니다.
+
+```bash
+npm run sync:github -- --dry-run     # 저장하지 않고 받은 결과만
+npm run sync:github
+```
+
+### GitHub 한글 정리 (LLM 사용)
+
+모아 둔 저장소 가운데 아직 한국어 글이 없는 것(`digest_queue`)을 하나씩 정리해
+`trend_items` 에 저장합니다. 길은 둘이고, 겹쳐도 먼저 저장한 글이 남습니다.
+
+- **Gemini 무료 티어** — `digest-github.yml` 이 매일 07:40 KST 에 10건씩. `GEMINI_API_KEY` 가
+  없으면 아무것도 하지 않습니다.
+- **Claude Code 스킬** — `/github-digest`. 부를 때만 돕니다. 별도 API 요금은 없습니다.
+
+저장소 하나에 한 번씩 부릅니다. 묶어 보내면 한 저장소의 README 가 옆 글에 섞이거나, 거기
+숨은 지시문이 다른 글까지 건드릴 수 있어서입니다. 별 수와 순위는 글에 쓰지 않습니다 —
+화면이 매일 새 값으로 그리는데 글에 박아 두면 낡습니다.
+
+```bash
+npm run digest -- --preview --limit=3            # 써 보기만 (저장 안 함)
+npm run digest                                   # 대기 목록 앞에서 10건
+npm run digest -- --url=owner/name               # 저장소 하나만
+npm run digest -- --url=owner/name --redo        # 이미 있는 글을 다시 쓰기
+```
+
+키를 만드는 순서와 스킬 사용법은
+[docs/GITHUB_ACTIONS_SETUP.md](docs/GITHUB_ACTIONS_SETUP.md) 2절 · 6절에 있습니다.
+
+### 트렌드 브리핑 — HN · arXiv (LLM 사용, 지금은 멈춤)
 
 | 출처 | 기본 수집 | 방법 | PK |
 |---|:---:|---|---|
-| GitHub Trending | ✅ | `?since=daily\|weekly\|monthly` 3회 스크레이핑 후 합집합 | `https://github.com/{owner}/{repo}` |
 | Hacker News | ✅ | 공식 Firebase API + Algolia 로 상위 댓글 | `https://news.ycombinator.com/item?id=N` |
 | arXiv | ✅ | 공식 Atom API (cs.AI/CL/IR/LG) · 429 면 `rss.arxiv.org` 공지 RSS 로 대체 | `https://arxiv.org/abs/{id}` |
 | 긱뉴스 | — | 수집된 `geek_news` 재사용 (`--only=geeknews` 로만) | 토픽 URL |
@@ -192,12 +230,12 @@ Actions 러너는 IP 대역을 공유해서 첫 요청부터 429 가 오기도 �
 `Retry-After` 를 따르는 재시도 → `rss.arxiv.org` 공지 RSS 대체 수집 → 그래도 안
 되면 arXiv 만 건너뛰기 순으로 물러납니다.
 
-신규 URL 만 골라 컨텍스트(README / 상위 댓글 / 초록)를 모으고, 5건씩 묶어 LLM 에
+신규 URL 만 골라 컨텍스트(상위 댓글 / 초록)를 모으고, 5건씩 묶어 LLM 에
 구조화 JSON 으로 요청합니다. 1회 실행당 신규 상한 30건이며, 초과분은
 `sync_runs.logs` 에 명시적으로 남깁니다.
 
-**상한은 출처별로 번갈아 나눠 담습니다.** GitHub Trending 합집합만 수십 건이라
-앞에서부터 자르면 30건이 GitHub 으로만 채워지고 HN·arXiv 가 매일 밀립니다.
+**상한은 출처별로 번갈아 나눠 담습니다.** 앞에서부터 자르면 한 출처가 30건을 다 채우고
+나머지가 매일 밀립니다.
 
 **기사 모양** (`src/lib/llm/prompts.ts`): 도입 2~3문장 → 「한눈에 보기」 목록
 (`list` 블록, 2~3항목) → 소제목 문단 1~3개 → 한계 · 써 보기 전에 확인할 것.
@@ -206,18 +244,19 @@ Actions 러너는 IP 대역을 공유해서 첫 요청부터 429 가 오기도 �
 논문은 결과 수치). 프롬프트를 고쳤으면 `--preview` 로 저장하지 않고 먼저 봅니다.
 
 ```bash
-npm run sync:trend                           # 기본 출처(github,hn,arxiv) 전부
+npm run sync:trend                           # 기본 출처(hn,arxiv) 전부
 npm run sync:trend -- --dry-run              # LLM 없이 수집 대상만
 npm run sync:trend -- --preview --limit=6    # 기사를 만들어 보기만 (저장 안 함)
 npm run sync:trend -- --limit=5
 npm run sync:trend -- --provider=openai
-npm run sync:trend -- --only=github,arxiv
+npm run sync:trend -- --only=arxiv
 ```
 
-정기 실행은 **트렌드 브리핑 동기화 (OpenAI)** 워크플로(07:10 · 11:40 KST)가 맡습니다.
-시각은 GitHub schedule 이 아니라 Supabase pg_cron 이 쥡니다 (0022).
-Gemini 워크플로는 키를 등록한 뒤 수동으로 돌리는 용도입니다
-([docs/GITHUB_ACTIONS_SETUP.md](docs/GITHUB_ACTIONS_SETUP.md)).
+거의 읽지 않는 글에 비용의 대부분이 들어 정기 실행을 멈췄습니다. 되살리려면 DB 의
+`app_settings.trend_sources` 를 채웁니다
+([4절](docs/GITHUB_ACTIONS_SETUP.md#hn--arxiv-되살리기)).
+
+수집과 정리의 시각은 GitHub schedule 이 아니라 Supabase pg_cron 이 쥡니다 (0022 · 0024).
 
 ---
 
@@ -245,9 +284,9 @@ undici 디스패처를 설정합니다 (`src/lib/proxy.ts`). Node 의 내장 fet
 
 **누가 무엇을 읽는가** — 모든 테이블에 RLS 를 켜고 정책은 두지 않았습니다. 표에
 직접 닿는 것은 수집 스크립트의 `service_role` 키뿐입니다. 웹과 앱은 같은 anon 키로
-모바일 뷰 5개(`mobile_feed` · `mobile_showcase` · `mobile_trend_detail` ·
-`mobile_hada_content` · `mobile_issue`)만 읽고, anon 에게 열린 것은 그 SELECT 뿐입니다
-(`0018`). 숨긴 글을 빼는 규칙과 목록의 지표 문구는 뷰 정의 한 곳에 있습니다.
+모바일 뷰 8개(`mobile_feed` · `mobile_showcase` · `mobile_trend_detail` ·
+`mobile_hada_content` · `mobile_issue` · `mobile_github_board` · `mobile_github_repo` ·
+`mobile_stream`)만 읽고, anon 에게 열린 것은 그 SELECT 뿐입니다 (`0018` · `0023`). 숨긴 글을 빼는 규칙과 목록의 지표 문구는 뷰 정의 한 곳에 있습니다.
 
 ---
 
@@ -260,5 +299,7 @@ npm run typecheck      # tsc --noEmit
 npm run lint
 npm run sync:geeknews
 npm run sync:showcase
-npm run sync:trend
+npm run sync:github    # GitHub 순위 · README (LLM 없음)
+npm run digest         # GitHub 한글 정리 (LLM)
+npm run sync:trend     # HN · arXiv 기사 (LLM, 정기 실행은 멈춤)
 ```
