@@ -372,7 +372,9 @@ begin
   end if;
 
   -- README 를 읽는 글쓴이가 속아서 환경변수를 글에 옮겨 적는 경우를 막는 마지막 문이다.
-  if p_draft::text ~ 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|AIza[A-Za-z0-9_-]{20,}' then
+  -- 영문자 바로 뒤의 sk- 는 뺀다(flask-… · task-… 같은 이름). 다만 여기는 JSON 글자라
+  -- 줄바꿈이 \n 두 글자이므로, 줄 첫머리의 키를 놓치지 않게 그 경우를 따로 받는다.
+  if p_draft::text ~ 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_|([^A-Za-z]|\\[nrt])sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|AIza[A-Za-z0-9_-]{20,}' then
     raise exception 'digest_save: 키처럼 보이는 문자열이 들어 있다';
   end if;
 
@@ -738,7 +740,11 @@ grant select on public.mobile_github_board to anon;
 grant select on public.mobile_github_repo  to anon;
 grant select on public.mobile_stream       to anon;
 
-grant select on public.digest_queue to service_role;
+-- service_role 에게도 이름을 적어 준다. Supabase 는 새 표에 저절로 주던 권한을 거두는
+-- 중이라, 기본 권한에 기대면 이 파일은 성공하는데 수집과 정리가 permission denied 로 멈춘다.
+grant select, insert, update, delete on public.github_repos, public.github_trending to service_role;
+grant select on public.digest_queue, public.mobile_github_board, public.mobile_github_repo,
+                public.mobile_stream to service_role;
 
 revoke all on function public.save_github_board(text, jsonb) from public, anon, authenticated;
 revoke all on function public.digest_save(text, jsonb, text, text, boolean) from public, anon, authenticated;
@@ -788,7 +794,19 @@ begin
     raise exception 'anon · authenticated 가 부를 수 있는 함수: %', bad;
   end if;
 
-  -- 4. 예전 정리글의 저장소가 모두 옮겨졌다.
+  -- 4. 수집기와 정리 작업(service_role)은 새 표를 읽고 쓰고 새 뷰를 읽는다.
+  select string_agg(format('%s:%s', o.name, p.priv), ', ') into bad
+    from (values ('github_repos', array['SELECT','INSERT','UPDATE','DELETE']),
+                 ('github_trending', array['SELECT','INSERT','UPDATE','DELETE']),
+                 ('digest_queue', array['SELECT']),
+                 ('mobile_github_board', array['SELECT'])) as o(name, privs)
+   cross join unnest(o.privs) as p(priv)
+   where not has_table_privilege('service_role', format('public.%I', o.name), p.priv);
+  if bad is not null then
+    raise exception 'service_role 에게 빠진 권한: %', bad;
+  end if;
+
+  -- 5. 예전 정리글의 저장소가 모두 옮겨졌다.
   select string_agg(t.source_url, ', ') into bad
     from public.trend_items t
    where t.source = 'github'

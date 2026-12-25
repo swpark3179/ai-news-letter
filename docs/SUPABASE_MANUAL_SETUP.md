@@ -208,7 +208,7 @@ select kind, provider, status, fetched_count, inserted_count, skipped_count, err
 |---|---|
 | 화면에 「Supabase 설정이 아직 끝나지 않았습니다」 | `SUPABASE_URL` · `SUPABASE_ANON_KEY` 가 비었습니다. 넣고 개발 서버를 재시작하세요 |
 | 웹에서 `permission denied for view mobile_…` | `0018` 이 적용되지 않았거나 뷰를 새로 만든 뒤 `grant select … to anon` 이 빠졌습니다. VERIFY ⑫ 를 보세요 |
-| 수집 스크립트에서 `permission denied for table …` | anon 키를 넣었습니다. `SUPABASE_SERVICE_ROLE_KEY` 가 service_role 키인지 확인하세요 (JWT 를 디코드하면 `"role":"service_role"`) |
+| 수집 스크립트에서 `permission denied for table …` | anon 키를 넣었습니다. `SUPABASE_SERVICE_ROLE_KEY` 가 service_role 키인지 확인하세요 (JWT 를 디코드하면 `"role":"service_role"`). 키가 맞다면 표를 만들 때 권한이 빠진 것입니다 — Supabase 는 2026-10-30 부터 새 표에 권한을 저절로 주지 않습니다. `grant select, insert, update, delete on all tables in schema public to service_role;` 을 한 번 실행하세요 |
 | `relation "public.geek_news" does not exist` | 2단계가 실패했습니다. SQL Editor 아래 오류를 확인하고 다시 Run |
 | `ConnectTimeoutError` | 프록시 환경입니다. `HTTPS_PROXY` 가 설정돼 있으면 스크립트가 자동 처리합니다 |
 | `HTTP 403 — news.hada.io` | `SYNC_USER_AGENT` 를 건드렸다면 되돌리세요. UA 에 `bot` 이 들어가면 막힙니다 |
