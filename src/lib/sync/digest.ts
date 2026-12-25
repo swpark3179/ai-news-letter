@@ -150,12 +150,12 @@ export async function writeDigests(
       (opts.preview ? " · [미리보기] 저장하지 않음" : ""),
   );
 
-  let noResponse = 0;
+  let serverDown = 0;
   for (const [i, repo] of queue.entries()) {
     const at = `[${i + 1}/${queue.length}] ${repo.full_name}`;
     try {
       const draft = await writeDraft(llm, repo);
-      noResponse = 0;
+      serverDown = 0;
 
       if (opts.preview) {
         result.previews.push({
@@ -181,8 +181,8 @@ export async function writeDigests(
       result.failed.push({ url: repo.url, reason: errText(e) });
       console.log(`${at} — 실패: ${errText(e)}`);
 
-      noResponse = e instanceof LlmError && e.status === 0 ? noResponse + 1 : 0;
-      if (shouldStop(e) || noResponse >= 2) {
+      serverDown = e instanceof LlmError && (e.status === 0 || (e.status ?? 0) >= 500) ? serverDown + 1 : 0;
+      if (shouldStop(e) || serverDown >= 2) {
         result.stopped = true;
         const left = queue.length - i - 1;
         if (left > 0) console.log(`계속해도 같은 이유로 실패하므로 남은 ${left}건을 두고 멈춥니다`);
@@ -197,17 +197,17 @@ export async function writeDigests(
 /**
  * 다음 저장소로 넘어가도 똑같이 실패할 오류인가.
  *
- * 한도 · 인증(401 · 403 · 429)과 재시도 뒤에도 남은 5xx, 그리고 DB 문제만 멈춘다. 안전
- * 필터에 걸리거나 형식이 틀린 글까지 멈춤으로 세면, 늘 실패하는 저장소 몇 개가 순위표
- * 위쪽에 있는 동안 그 아래가 매일 굶는다.
+ * 한도 · 인증(401 · 403 · 429)과 DB 문제만 바로 멈춘다. 안전 필터에 걸리거나 형식이 틀린
+ * 글까지 멈춤으로 세면, 늘 실패하는 저장소 몇 개가 순위표 위쪽에 있는 동안 그 아래가
+ * 매일 굶는다.
  *
- * 응답이 아예 없던 것(status 0)은 여기서 고르지 않는다. 연결이 한 번 끊긴 것일 수 있어
- * 연달아 두 번일 때 멈춘다.
+ * 5xx 와 응답이 아예 없던 것(status 0)은 여기서 고르지 않는다. 잠깐의 과부하나 그 글에서만
+ * 나는 오류일 수 있어, 연달아 두 번일 때 서버가 멈춘 것으로 보고 멈춘다.
  */
 function shouldStop(e: unknown): boolean {
   if (e instanceof LlmError) {
     const s = e.status ?? 0;
-    return s === 401 || s === 403 || s === 429 || s >= 500;
+    return s === 401 || s === 403 || s === 429;
   }
   return !(e instanceof DraftRejected);
 }
@@ -253,9 +253,10 @@ async function saveDigest(
     p_overwrite: overwrite,
   });
   if (error) {
-    // P0001 은 digest_save 가 낸 예외(형식 검사), 22xxx 는 값이 틀린 것이다. 둘 다 이 글만의
-    // 문제고, 나머지(권한 · 연결 · 함수 없음)는 다음 글에서도 똑같이 난다.
-    if (/^(P0001|22...)$/.test(error.code)) throw new DraftRejected(error.message);
+    // P0001 은 digest_save 가 낸 예외(형식 검사), 22xxx 는 값이 틀린 것, PGRST102 는 글에 깨진
+    // 글자가 있어 요청을 읽지 못한 것이다. 셋 다 이 글만의 문제고, 나머지(권한 · 연결 · 함수
+    // 없음)는 다음 글에서도 똑같이 난다.
+    if (/^(P0001|22...|PGRST102)$/.test(error.code)) throw new DraftRejected(error.message);
     throw new Error(`저장 실패: ${error.message}`);
   }
   return data as DigestSaveResult;
